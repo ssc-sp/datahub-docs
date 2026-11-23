@@ -52,19 +52,20 @@ Use `null` for:
 
 For an expiring role, `RoleExpiryDate` must be in the future when the assignment is created or renewed.
 
-If the role is changed to `WorkspaceLead` or `Admin`, clear `RoleExpiryDate`. If the role is changed to an expiring role, set a new expiry according to the applicable policy or explicit owner/admin selection.
+If the role is changed to `WorkspaceLead` or `Admin`, clear `RoleExpiryDate`. If the role is changed to an expiring role, the workspace lead or admin must select the expiry date explicitly.
 
-## Default Policy
+## Expiry Selection Policy
 
-The workspace-role expiry duration should be configurable rather than embedded in UI or authorization code.
+There is no default expiry duration.
 
-Until a workspace-specific policy is defined:
+For every role subject to expiry:
 
-- Existing assignments do not change immediately as part of migration.
-- New expiring assignments receive an initial expiry based on the default organization policy.
-- New workspace-lead and admin assignments have no expiry.
+- A workspace lead or admin selects the expiry date when assigning or renewing the role.
+- The selected date must be in the future.
+- The selected date must be no more than one year from the date the assignment or renewal is made.
+- There is no predefined expiration interval such as 30, 90, or 365 days; the date may be any future date within the one-year limit.
 
-The final default duration should be approved by the product and security owners. Examples include 30, 90, or 365 days, but no duration is assumed by this design.
+The assignment and renewal UIs must enforce the one-year maximum and must not preselect or silently apply a default date. The authorization and audit logic must use the selected `RoleExpiryDate`.
 
 ## Assignment Workflow
 
@@ -91,7 +92,7 @@ sequenceDiagram
     Portal-->>Owner: Confirm assignment
 ```
 
-The assignment UI should require an expiry date for every role subject to expiry and should not silently inherit `Approved_DT` as the expiry.
+The assignment UI should require an expiry date for every role subject to expiry and should not silently inherit `Approved_DT` or preselect a default date. The selected date must be future-dated and no more than one year from the assignment date.
 
 Workspace leads and admins may still manage the assignment, but the system must prevent them from entering or changing an expiry for their own exempt role.
 
@@ -109,7 +110,7 @@ sequenceDiagram
     Manager->>Portal: Open expired or expiring assignment
     Portal->>DB: Load UserRoleLinks and current role
     Manager->>Portal: Select renewal expiry
-    Portal->>Portal: Validate role is not exempt
+    Portal->>Portal: Validate role is not exempt, expiry is future-dated, and expiry is within one year
     Portal->>DB: Set new future RoleExpiryDate
     Portal->>DB: Recompute ExternalUser.UserExpiryDate from latest active role expiry
     Portal->>DB: Record renewal actor and timestamp
@@ -148,11 +149,11 @@ sequenceDiagram
     end
 ```
 
-The implementation may mark a row as expired, set it to `Removed`, or use the expiry field as the authority. The chosen approach must be consistent with the claims, role UI, resource synchronization, and audit model.
+`UserRoleLinks.RoleExpiryDate` is the source of truth for whether the assignment is active.
 
-No background process changes access. The database row may remain unchanged until a renewal or administrative update occurs, provided every authorization path compares `RoleExpiryDate` with the current UTC time.
+Every authorization and resource-access check treats an assignment as inactive once its `RoleExpiryDate` is reached, using the current UTC time. The daily workflow below also triggers the Python resource-synchronization function to remove provisioned access from downstream resources.
 
-If an expired assignment is encountered during access, the portal may write an expiry/audit record, update the role to `Removed` or another existing inactive state, or leave the role unchanged while relying on the expiry comparison. The selected behavior must bypass stale authorization caches so expired access is not retained beyond the next authorization check.
+When an expired assignment is encountered during access, leave the role assignment unchanged and deny access based on `UserRoleLinks.RoleExpiryDate`. Authorization must bypass stale caches so expired access is not retained beyond the next authorization check.
 
 ## Authorization Enforcement
 
@@ -220,9 +221,38 @@ The notification service should not send an email for every authorization check.
 
 For external users, emails should be coordinated with the existing external invitation and global expiry workflows.
 
+### Daily Processing of Newly Expired Roles
+
+A daily workflow should find active expiring assignments whose `RoleExpiryDate` has passed and that have not yet been processed for that expiry date. This workflow handles downstream resource synchronization and notification; authorization must deny expired assignments immediately, independently of the workflow.
+
+```mermaid
+sequenceDiagram
+    participant Scheduler as Daily Scheduler
+    participant Portal as Expiry Processing Workflow
+    participant DB as FSDH Database
+    participant Python as Resource Synchronization Function
+    participant Email as Email Notification Service
+
+    Scheduler->>Portal: Start daily expired-role sweep
+    Portal->>DB: Find newly expired active assignments
+    Portal->>DB: Resolve active WorkspaceLead and Admin recipients
+    Portal->>Python: Trigger resource synchronization for expired assignments
+    Portal->>Email: Send a summary of expired roles to workspace leads and admins
+    Portal->>DB: Record processing outcome for each assignment and expiry date
+```
+
+The workflow should:
+
+- Compare `RoleExpiryDate` with the current UTC time and exclude exempt, removed, and disabled roles.
+- Group notifications by workspace and send one summary to active workspace leads and admins.
+- Include the workspace, assigned user, role, expiry date, and renewal or role-management action in the email.
+- Trigger the Python resource-synchronization function for the affected assignments so downstream access is removed.
+- Track notification and synchronization outcomes by assignment and expiry date. Retry failed actions without resending successful notifications or skipping incomplete resource synchronization.
+- Record automatic expiry in the audit history when the role state is changed.
+
 ### Notify Workspace Leads and Admins of Upcoming Role Expiry
 
-Workspace leads and admins should receive an email when expiring roles in their workspace are approaching expiry. There is no scheduled notification sweep. The flow may run when a workspace or workspace-user management page is accessed, or when the role-expiry data is loaded.
+Workspace leads and admins should receive an email when expiring roles in their workspace are approaching expiry. This upcoming-expiry notification may run when a workspace or workspace-user management page is accessed, or when the role-expiry data is loaded; the daily workflow above handles roles that have already expired.
 
 ```mermaid
 sequenceDiagram
@@ -324,7 +354,7 @@ Use indexes for:
 
 ## Resource Synchronization
 
-When a role expires or is renewed, downstream resource access must be updated.
+When a role assignment is created, changed, renewed, removed, or found expired, the portal must trigger the Python function that synchronizes resources so downstream access matches the current role state.
 
 - Storage: remove or restore the storage role assignment.
 - Databricks: remove or restore workspace membership and group mapping.
@@ -333,26 +363,11 @@ When a role expires or is renewed, downstream resource access must be updated.
 
 For expiring roles, resource synchronization should use the same active-assignment predicate as portal authorization rather than inferring access from `Approved_DT`.
 
-## Migration
-
-Migration should add nullable expiry fields without automatically expiring existing roles.
-
-Recommended migration behavior:
-
-1. Add `RoleExpiryDate` and the `UserRoleLinkAudit` table.
-2. Set expiry to `null` for `WorkspaceLead`, `Admin`, `Removed`, and `DisabledUser`.
-3. Set a policy-selected expiry for existing active expiring roles, or initially set them to `null` and activate the expiry policy after confirmation.
-4. Backfill the audit table only when source data and actors are known.
-5. Validate that no active role exists with an expired date unexpectedly.
-6. Recompute `ExternalUser.UserExpiryDate` from the latest active expiring `UserRoleLinks` row for every external user.
-
-The migration should not infer ownership or policy from an existing role name where the owner or renewal process is not known.
-
 ## Workflow Edge Cases
 
 | Scenario | Required behavior |
 |---|---|
-| Role changes from Guest to Collaborator | Set or refresh expiry according to the assignment policy |
+| Role changes from Guest to Collaborator | Require a future expiry selected by a workspace lead or admin, within one year of the change |
 | Role changes from Collaborator to Workspace Lead | Clear role expiry |
 | Role changes from Workspace Lead to Guest | Set a future expiry |
 | Role expires while the user has another active role | Revoke only the expired assignment; preserve other valid workspace or role access |
@@ -371,7 +386,8 @@ The migration should not infer ownership or policy from an existing role name wh
 
 - Query by expiry in UTC, not by local time.
 - Perform expiry checks in database queries and authorization services when access is requested.
-- Do not require a scheduled expiry job or background lifecycle worker.
+- Run the daily newly-expired-role workflow for notification and resource synchronization; do not make authorization depend on that workflow.
+- Clear authorization and workspace-role caches daily so cached role claims are refreshed against `RoleExpiryDate`; continue checking expiry during every authorization request rather than relying on cache clearing alone.
 - On access, use the central active-role predicate before creating role claims or granting resource access.
 - Add database indexes for `RoleExpiryDate` and `(Project_ID, RoleExpiryDate)`.
 - Centralize the active-role predicate so UI, claims, and resource synchronization use the same rules.
