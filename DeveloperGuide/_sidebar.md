@@ -42,7 +42,6 @@
   - [External User Invitation](/DeveloperGuide/Database/ExternalUserInvitation.md)
   - [Portal User](/DeveloperGuide/Database/PortalUser.md)
   - [User Activation History](/DeveloperGuide/Database/UserActivationHistory.md)
-  - [Data Model](/DeveloperGuide/Database/data_model.md)
 
 - Databricks
 
@@ -126,6 +125,7 @@
     - [Databricks RBAC Unity](/DeveloperGuide/Security/RBAC/Databricks-RBAC-Unity.md)
     - [Databricks Workspace](/DeveloperGuide/Security/RBAC/DatabricksWorkspace.md)
     - [Portal](/DeveloperGuide/Security/RBAC/Portal.md)
+    - [Workspace Role Expiry](/DeveloperGuide/Security/RBAC/WorkspaceRoleExpiry.md)
 
   - Service Principals
 

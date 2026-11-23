@@ -452,7 +452,7 @@ The external user management system relies on several key database tables. For c
 
 ### Key Design Principles
 
-- **GCCF-keyed external users**: The external user data model is keyed on the GCCF OIDC (`OID` and subject claim received from GCCF), with only one active record per user at any given time. `PortalUser` will be associated with a single `ExternalPortalUser` which represents the active entity.
+- **GCCF-keyed external users**: The external user data model is keyed on the GCCF OIDC (`ExternalSubject` from the GCCF subject claim), with one active `ExternalUser` linked to a `PortalUser` at any given time.
 - **Email history tracking**: Email addresses are recorded in [ExternalUserInvitation](../Database/ExternalUserInvitation.md) for each invitation. When email changes occur, multiple invitations exist for the same user; the most recent email in [PortalUser](../Database/PortalUser.md) represents the current address.
 - **GCCF OIDC history tracking**: GCCF OIDC used after an invitation are recorded in [ExternalUserInvitation](../Database/ExternalUserInvitation.md) for each invitation. When re-enrollment occurs, multiple invitations exist for the same user and track the changes; the most recent GCCF OIDC in [PortalUser](../Database/PortalUser.md) represents the current address.
 

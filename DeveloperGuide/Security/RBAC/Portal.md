@@ -121,6 +121,8 @@ The [`UserRoleLinks`](https://github.com/ssc-sp/datahub-portal/blob/develop/Port
 | `IsDataSteward`        | bool      | Flag indicating if the user is a data steward for the workspace              |
 | `ExternalUserNotes`    | string?   | Optional notes or comments about collaboration objectives with external user |
 
+Workspace role expiry is documented separately in [Workspace Role Expiry](./WorkspaceRoleExpiry.md). The proposal adds `RoleExpiryDate` and related expiry audit fields to `UserRoleLinks` for roles subject to periodic renewal.
+
 #### Navigation Properties
 
 - [`PortalUser`](https://github.com/ssc-sp/datahub-portal/blob/develop/Portal/src/Datahub.Core/Model/Users/PortalUser.cs): The user assigned to the role

@@ -1,54 +1,181 @@
-# ExternalUser Table Schema and Design Rationale
+# External User Model
 
-## Overview
+This document describes the external-user entities currently implemented in the FSDH portal. It combines the external identity schema with the related portal identity, invitation, expiry, and lock-audit behavior.
 
-The `ExternalUser` entity represents external (non-portal) users who are linked to portal users within the Datahub system. This table tracks identity information, login activity, deactivation status, and relationships to portal users and invitation requests.
+## Entity Relationships
 
-## Column Specifications
+```mermaid
+erDiagram
+    PortalUser ||--o| ExternalUser : "active external identity"
+    PortalUser ||--o{ ExternalUser : "external identity history"
+    PortalUser ||--o| EntraUser : "Entra identity"
+    ExternalUser ||--o{ WorkspaceInvitation : "invitations"
+    PortalUser ||--o{ WorkspaceInvitation : "invited by"
+    WorkspaceInvitation }o--|| Datahub_Project : "workspace"
+    WorkspaceInvitation }o--|| Project_Role : "requested role"
+    PortalUser ||--o{ UserRoleLinks : "workspace roles"
+    Datahub_Project ||--o{ UserRoleLinks : "workspace members"
+    PortalUser ||--o{ ExternalUserLockAuditEvent : "audited user"
+    PortalUser ||--o{ ExternalUserLockAuditEvent : "performed by"
+```
 
-| Column Name          | Data Type       | Internal | Unique | Nullable | Required | Primary Key | Purpose                                         | Design Rationale                                                                                                                                                                                                                           |
-| -------------------- | --------------- | -------- | ------ | -------- | -------- | ----------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Id`                 | int             | Yes      | Yes    | No       | Yes      | ✓          | Unique identifier for the external user record  | Standard primary key for entity identification and database relationships                                                                                                                                                                  |
-| `OID`                | string          | No       | Yes    | No       | Yes      |             | GCCF object identifier for external identity    | Required field that uniquely identifies the user in the Government of Canada Cloud Federation. Blank OID indicates incomplete invitation flow or deactivation. This is the primary identity attribute for authentication and authorization |
-| `FirstLogin_DT`      | DateTimeOffset? | No       | No     | Yes      | Yes      |             | Timestamp of first login                        | Nullable field to track user activation. Allows identifying when a user first engaged with the portal. Useful for onboarding analytics and user lifecycle management. Null until user completes first login                                |
-| `Signup_Email`       | string          | No       | No     | No       | Yes      |             | Email used to invite the user | This value is for auditing purposes in case the user changes their email address. The main email address is in `PortalUser`                                                                                                                                                                                                                                           |
-| `LastLogin_DT`       | DateTimeOffset? | No       | No     | Yes      | Yes      |             | Timestamp of most recent login                  | Nullable field to track user activity. Enables user inactivity detection, dormant account identification, and engagement metrics. Updated on each login event                                                                              |
-| `DeactivatedDate_DT` | DateTimeOffset? | No       | No     | Yes      | No       |             | Timestamp when external user was deactivated    | Nullable field to track deactivation events. Enables soft-deletion approach and audit trail for access revocation. Null indicates active user status                                                                                       |
-| `DeactivatedByUser`  | PortalUser?     | No       | No     | Yes      | No       |             | Navigation property to deactivating portal user | Nullable navigation property that references the `PortalUser` who performed the deactivation. Enables audit logging and accountability. Supports identifying who initiated access revocation                                               |
+## PortalUser
 
-**Internal** indicates if a column is only visible to the application and not exposed to the user or the admins. Internal columns are never used in URLs or APIs and only required for relational queries.
+`PortalUser` is the provider-agnostic identity used throughout the portal.
 
-## Design Patterns
+| Property | C# Type | Constraints / Notes |
+|---|---|---|
+| `Id` | int | Primary key |
+| `Email` | string | Required; maximum 256 characters |
+| `DisplayName` | string? | Maximum 128 characters |
+| `ExternalUserId` | int? | Unique active external-user relationship |
+| `ExternalUser` | ExternalUser? | Active GCCF-backed external identity |
+| `ExternalUserHistory` | ICollection&lt;ExternalUser&gt; | Historical external identity records associated with the portal user |
+| `EntraUser` | EntraUser? | Azure Entra-backed identity |
+| `FirstLoginDateTime` | DateTime? | First portal login |
+| `LastLoginDateTime` | DateTime? | Most recent portal login |
+| `Timestamp` | byte[]? | EF row-version concurrency token |
 
-### Nullable DateTimeOffset Fields
+Relationship rules:
 
-All temporal tracking fields (`FirstLogin_DT`, `LastLogin_DT`, `DeactivatedDate_DT`) are nullable (`DateTimeOffset?`) to represent:
+- `PortalUser.ExternalUserId` links to the active `ExternalUser`.
+- `ExternalUser.PortalUserId` is required and links an external identity to the portal user.
+- `ExternalUserHistory` retains external identity records associated with the portal user.
+- `PortalUser.EntraUser` links to an optional `EntraUser`.
+- A portal user is expected to have either an external or Entra identity.
 
-- **Not yet occurred**: Null indicates the event hasn't happened
-- **Soft deletion**: `DeactivatedDate_DT` being non-null indicates a deactivated user without hard deletion
-- **User lifecycle states**: Allows tracking complete user journey from invitation through activation to deactivation
+## ExternalUser
 
-### Identity Design
+`ExternalUser` represents the GCCF external identity and access lifecycle.
 
-- **OID as primary identity**: The GCCF Object ID is the authoritative external identity
-- **Blank OID strategy**: Indicates incomplete invitation or deactivated state without removing the record
-- **External-to-Portal association table**: Relationship to a `PortalUser` is recorded in `ExternalUserPortalLink`, keeping the `ExternalUser` entity free of direct foreign keys and preserving reassociation history
+| Property | C# Type | Internal | Unique | Nullable | Required | Primary Key | Purpose |
+|---|---|---|---|---|---|---|---|
+| `Id` | int | Yes | Yes | No | Yes | Yes | Unique external identity record |
+| `ExternalSubject` | string? | No | Yes, when populated | Yes | No | No | GCCF `sub` claim, maximum 100 characters |
+| `FirstName` | string | No | No | No | Yes | No | External user's first name, maximum 100 characters |
+| `LastName` | string | No | No | No | Yes | No | External user's last name, maximum 100 characters |
+| `Organization` | string | No | No | No | Yes | No | Organization context, maximum 255 characters |
+| `FirstLoginDateTime` | DateTimeOffset? | No | No | Yes | No | No | Set when invitation acceptance completes |
+| `LastLoginDateTime` | DateTimeOffset? | No | No | Yes | No | No | Most recent external login |
+| `CreatedAt` | DateTimeOffset? | Yes | No | Yes | No | No | External identity record creation time |
+| `UpdatedAt` | DateTimeOffset? | Yes | No | Yes | No | No | External identity record update time |
+| `UserDeactivatedAt` | DateTimeOffset? | Yes | No | Yes | No | No | Deactivation time |
+| `UserExpiryDate` | DateTimeOffset | Yes | No | No | Yes | No | Global access expiry used by authorization checks |
+| `DeactivatedByUserId` | int? | Yes | No | Yes | No | No | Portal user who deactivated this identity |
+| `DeactivatedByUser` | PortalUser? | No | No | Yes | No | No | Deactivating portal user |
+| `DeactivationReason` | string? | No | No | Yes | No | No | Optional reason, maximum 500 characters |
+| `PortalUserId` | int | Yes | No | No | Yes | No | Owning portal user |
+| `PortalUser` | PortalUser | No | No | No | Yes | No | Owning portal-user navigation |
+| `Invitations` | ICollection&lt;WorkspaceInvitation&gt; | No | No | No | Yes | No | Invitation history |
+| `Timestamp` | byte[]? | Yes | No | Yes | No | No | EF row-version concurrency token |
 
-### Audit Trail
+The active identity is determined by the current application checks:
 
-- **DeactivatedByUser**: Establishes accountability by tracking which portal user initiated deactivation
+- `PortalUser.ExternalUser.ExternalSubject` matches the GCCF subject.
+- `UserDeactivatedAt` is null.
+- `UserExpiryDate` is later than `DateTimeOffset.UtcNow`.
 
-### Relationship Management
+The current model does not contain an `AccountExpiry`, `Affiliation`, or `ExternalUserPortalLink` entity.
 
-- **Portal user linkage via association table**: Each external user is associated to a portal user through `ExternalUserPortalLink`, allowing reassignment while retaining audit history
-- **One-to-Many with ExternalUserInvite**: Tracks all invitation attempts and resends for the user
-- **Collection initialization**: `Invitations` collection is initialized with empty list to prevent null reference exceptions
+## EntraUser
 
-## Usage Scenarios
+`EntraUser` represents an Azure Entra-backed identity.
 
-1. **User Authentication**: Validate login using OID and track `LastLogin_DT`
-2. **User Activation**: Set `FirstLogin_DT` on first successful login
-3. **Inactivity Detection**: Query `LastLogin_DT` to identify dormant accounts
-4. **Access Revocation**: Set `DeactivatedDate_DT` and reference `DeactivatedByUser` for audit
-5. **Invitation Management**: Query `Invitations` collection for resend or history
-6. **Portal User Association**: Use `PortalUser` navigation for permission context and metadata
+| Property | C# Type | Constraints / Notes |
+|---|---|---|
+| `Id` | int | Primary key |
+| `GraphGuid` | string | Required Azure object ID; maximum 64 characters in the migration model |
+| `PortalUserId` | int? | One-to-one foreign key to `PortalUser` |
+| `PortalUser` | PortalUser | Required navigation |
+| `Timestamp` | byte[]? | EF row-version concurrency token |
+
+The Graph GUID is retained in `EntraUser`; it is not stored on `PortalUser`.
+
+## WorkspaceInvitation
+
+The database table is `WorkspaceInvitations`. The EF DbSet name is `ExternalUserRequests`.
+
+| Property | C# Type | Constraints / Notes |
+|---|---|---|
+| `RequestID` | int | Primary key; generated on add |
+| `User` | ExternalUser | Required external identity receiving the invitation |
+| `InvitedBy` | PortalUser | Required portal user who created the invitation |
+| `Project` | Datahub_Project | Required target workspace |
+| `Requested_Role` | Project_Role | Required workspace role granted on acceptance |
+| `InvitationToken` | Guid | Required unique token; generated for each invitation |
+| `InvitedEmail` | string | Required email snapshot; maximum 256 characters |
+| `InvitationExpiry` | DateTimeOffset | Required invitation expiration |
+| `InvitationTokenAccepted` | DateTimeOffset? | Set after successful token verification |
+| `InvitationCode` | string | Required 12-character verification code formatted in groups of four |
+| `InvitationCodeAccepted` | DateTimeOffset? | Set after successful code verification |
+| `ExternalSubjectInvited` | string? | GCCF subject snapshot from invitation creation; maximum 100 characters |
+| `InvitationRationale_EN` | string | Required English reason; maximum 200 characters |
+| `Request_DT` | DateTimeOffset | Timestamp when the invitation was created |
+| `Timestamp` | byte[]? | EF row-version concurrency token |
+
+There is no invitation `Status` enum or separate revoked/accepted status column. Lifecycle state is derived from:
+
+- `InvitationTokenAccepted`
+- `InvitationCodeAccepted`
+- `InvitationExpiry`
+
+See [External User Invitation](/DeveloperGuide/Database/ExternalUserInvitation.md) for the invitation schema and usage.
+
+## Invitation Lifecycle
+
+The default invitation duration is one day (`InvitationDurationDays = 1`).
+
+1. The workspace owner selects an external user, workspace, and role.
+2. The portal creates a unique GUID token and 12-character invitation code.
+3. The portal sends the invitation by GC Notify.
+4. The external user follows the link and completes GCCF authentication.
+5. The portal records `InvitationTokenAccepted`.
+6. The user enters the invitation code.
+7. The portal verifies the code and that `InvitationExpiry >= DateTimeOffset.UtcNow`.
+8. The portal records `InvitationCodeAccepted`, sets the external subject, and grants or updates the requested workspace role.
+
+Cancellation sets `InvitationExpiry` to the current UTC time. Resending expires active invitations for the same user and workspace, then creates a new invitation record with a new token and code.
+
+Expired, invalid, or previously accepted invitations do not complete onboarding. The current implementation directs the user to request a new invitation.
+
+## Workspace Role Assignment
+
+Invitation acceptance updates or creates a `UserRoleLinks` row for:
+
+- `Project_ID`
+- `PortalUserId`
+- `RoleId`
+
+If no role link exists, one is created with `Approved_DT` set to acceptance time. Otherwise, the existing role and approval timestamp are updated according to the invitation.
+
+## ExternalUserLockAuditEvent
+
+`ExternalUserLockAuditEvents` records global lock, unlock, and evidence-upload activity.
+
+| Property | C# Type | Constraints / Notes |
+|---|---|---|
+| `Id` | int | Primary key |
+| `PortalUserId` | int | Required portal user referenced by the event |
+| `User` | PortalUser? | Portal user navigation |
+| `EventType` | string | `Locked`, `Unlocked`, or `EvidenceUploaded` |
+| `EventDate` | DateTime | UTC event timestamp |
+| `Reason` | string? | Lock reason |
+| `EvidenceUrl` | string? | Optional uploaded evidence URL |
+| `PreviousExpiryDate` | DateTimeOffset? | External-user expiry before lock or unlock |
+| `AppliedExpiryDate` | DateTimeOffset? | External-user expiry applied by lock or unlock |
+| `PerformedByUserId` | int? | Portal user who performed the action |
+| `PerformedByUser` | PortalUser? | Performer navigation |
+| `Notes` | string? | Additional notes and external-user reference details |
+
+Locking sets `ExternalUser.UserExpiryDate` to approximately one minute before the current UTC time and writes a `Locked` event. Unlocking restores the latest lock's previous expiry when it is still in the future; otherwise it sets expiry to one year from the unlock time and writes an `Unlocked` event.
+
+## Lock and Deactivation Behavior
+
+Two separate mechanisms affect external access:
+
+- **Global expiry or lock:** `UserExpiryDate` is not in the future.
+- **Explicit deactivation:** `UserDeactivatedAt` is populated.
+
+Application authorization queries require both a matching GCCF subject and active expiry/deactivation state.
+
+The `ExternalUserLockAuditEvent` entity provides lock/unlock and evidence history, while `DeactivatedByUser` and `DeactivationReason` provide explicit external identity deactivation details.

@@ -53,7 +53,9 @@ The `PortalUser` entity serves as the central identity hub within the Datahub po
 
 ```mermaid
 erDiagram
-   PortalUser ||--|| EntraUser : "optional 1-1"
+   PortalUser ||--o| EntraUser : "optional 1-1"
+   PortalUser ||--o| ExternalUser : "active external identity"
+   PortalUser ||--o{ ExternalUser : "external identity history"
    PortalUser ||--o{ UserAchievement : "earns"
    PortalUser ||--o{ TelemetryEvent : "produces"
    PortalUser ||--o{ UserRecentLink : "tracks"
@@ -62,12 +64,12 @@ erDiagram
    PortalUser ||--|| UserSettings : "has"
    PortalUser ||--o{ OpenDataSubmission : "submits"
 
-   PortalUser ||--o{ ExternalUserPortalLink : "owns link"
-   ExternalUserPortalLink }o--|| ExternalUser : "connects"
-   ExternalUser ||--o{ ExternalUserInvite : "invited via"
+   ExternalUser ||--o{ WorkspaceInvitation : "invited via"
+   PortalUser ||--o{ ExternalUserLockAuditEvent : "lock audit user"
+   PortalUser ||--o{ ExternalUserLockAuditEvent : "lock audit performer"
 ```
 
-The association table `ExternalUserPortalLink` replaces the direct foreign key on `ExternalUser`, preserving a clean separation while keeping reassociation history auditable. See the external-side schema and rationale in [ExternalUser](./ExternalUser.md).
+The active external identity is linked through `PortalUser.ExternalUserId`. Historical external identity records remain associated through `ExternalUser.PortalUserId` and are available through `PortalUser.ExternalUserHistory`. See [ExternalUser](./ExternalUser.md) for the external identity and lifecycle schema.
 
 ## Identity Strategy
 

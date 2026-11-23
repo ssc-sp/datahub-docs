@@ -14,6 +14,7 @@ This section covers security documentation for workspace access, application per
   - [Databricks Workspace RBAC](./RBAC/DatabricksWorkspace.md)
   - [Databricks Unity RBAC](./RBAC/Databricks-RBAC-Unity.md)
   - [Portal](./RBAC/Portal.md)
+  - [Workspace Role Expiry](./RBAC/WorkspaceRoleExpiry.md)
 
 ## Service Principals
 
