@@ -87,6 +87,7 @@ sequenceDiagram
         Portal->>DB: Set non-access role and clear expiry
     end
     Portal->>DB: Save role assignment
+    Portal->>DB: Recompute external user's latest workspace role expiry
     Portal-->>Owner: Confirm assignment
 ```
 
@@ -110,6 +111,7 @@ sequenceDiagram
     Manager->>Portal: Select renewal expiry
     Portal->>Portal: Validate role is not exempt
     Portal->>DB: Set new future RoleExpiryDate
+    Portal->>DB: Recompute ExternalUser.UserExpiryDate from latest active role expiry
     Portal->>DB: Record renewal actor and timestamp
     Portal->>Email: Send renewal confirmation
     Portal-->>Manager: Confirm renewal
@@ -139,6 +141,7 @@ sequenceDiagram
         Portal-->>User: Provide requested workspace access
     else Assignment is expired
         Portal->>DB: Optionally mark the assignment expired
+        Portal->>DB: Recompute ExternalUser.UserExpiryDate from remaining active role expiries
         Portal->>Auth: Exclude the workspace role
         Auth-->>Portal: Authorization or UI access denied
         Portal-->>User: Display expired/renewal access state
@@ -174,6 +177,29 @@ AND (RoleId is WorkspaceLead or Admin
 Authorization failures should result in no workspace role claim for the expired assignment.
 
 DataHub administrators retain elevated access only through the existing elevated-support mechanism and must not have that access inferred from an expired role link.
+
+## External User Global Expiry Synchronization
+
+`ExternalUser.UserExpiryDate` represents the external user's effective global expiry. Whenever an external user's workspace roles change, the portal must recompute it from the latest expiry date across all active external-workspace roles in `UserRoleLinks`.
+
+The synchronized value is:
+
+```text
+max(RoleExpiryDate)
+for active expiring role assignments belonging to the external user's PortalUser
+```
+
+The synchronization rules are:
+
+- Assign or renew an external role: set `ExternalUser.UserExpiryDate` to the latest future expiry across all active expiring roles.
+- Change an external role to `WorkspaceLead` or `Admin`: recompute from the remaining external role expiries. Internal exempt roles do not extend or replace the external identity expiry.
+- Remove or expire an external role: recompute from the remaining active expiring roles.
+- If no active expiring role remains: set `ExternalUser.UserExpiryDate` to the current UTC time or another clearly defined inactive expiry value.
+- If one or more active expiring roles remain: set `ExternalUser.UserExpiryDate` to the latest of those role expiry dates.
+
+This means the external user's existing global expiry is maintained at the same value as the longest-running active workspace-role expiry. It does not reset on an unrelated role update, and an earlier role expiry cannot shorten a later role expiry while that later role remains active.
+
+The role-link update and `ExternalUser.UserExpiryDate` update must be saved atomically. The append-only `UserRoleLinkAudit` record should also be written in the same transaction.
 
 ## Email Notifications
 
@@ -318,6 +344,7 @@ Recommended migration behavior:
 3. Set a policy-selected expiry for existing active expiring roles, or initially set them to `null` and activate the expiry policy after confirmation.
 4. Backfill the audit table only when source data and actors are known.
 5. Validate that no active role exists with an expired date unexpectedly.
+6. Recompute `ExternalUser.UserExpiryDate` from the latest active expiring `UserRoleLinks` row for every external user.
 
 The migration should not infer ownership or policy from an existing role name where the owner or renewal process is not known.
 
@@ -329,6 +356,10 @@ The migration should not infer ownership or policy from an existing role name wh
 | Role changes from Collaborator to Workspace Lead | Clear role expiry |
 | Role changes from Workspace Lead to Guest | Set a future expiry |
 | Role expires while the user has another active role | Revoke only the expired assignment; preserve other valid workspace or role access |
+| External role expires while another external role remains | Recompute `ExternalUser.UserExpiryDate` to the latest remaining active role expiry |
+| External role expires and no active expiring role remains | Set `ExternalUser.UserExpiryDate` to an inactive expiry and deny further external access |
+| External role is renewed | Extend `ExternalUser.UserExpiryDate` to the latest active expiring role date |
+| External role is removed but another role remains | Preserve global expiry based on the latest remaining role |
 | User is globally locked or deactivated | External/global expiry and deactivation continue to deny access |
 | Workspace lead or admin role expires | It must not expire |
 | Assignment is renewed before expiry | Replace the expiry and record the renewal |
@@ -344,7 +375,10 @@ The migration should not infer ownership or policy from an existing role name wh
 - On access, use the central active-role predicate before creating role claims or granting resource access.
 - Add database indexes for `RoleExpiryDate` and `(Project_ID, RoleExpiryDate)`.
 - Centralize the active-role predicate so UI, claims, and resource synchronization use the same rules.
+- Recompute and persist `ExternalUser.UserExpiryDate` atomically with every external role assignment, renewal, role change, removal, or expiry.
+- Query the latest active external role expiry from `UserRoleLinks` rather than copying the expiry of an unrelated workspace.
+- Treat `ExternalUser.UserExpiryDate` as a derived global expiry; do not let direct updates bypass role-link synchronization.
 - Add focused tests for exempt roles, expired roles, renewal, role changes, cache invalidation, and resource synchronization.
-- Do not use `ExternalUser.UserExpiryDate` as a replacement for workspace-role expiry. They are separate policy dimensions: global external identity expiry and per-workspace role expiry.
+- Keep `ExternalUser.UserExpiryDate` synchronized with workspace-role expiry while preserving other external identity rules such as `UserDeactivatedAt`.
 
 > This document was developed with the assistance of generative AI tools to support drafting, diagram generation and structuring activities. No Protected B or sensitive Government of Canada information was entered into these tools. All content has been reviewed, validated, and approved by the author to ensure accuracy, completeness, and compliance with Government of Canada security policies, standards, and applicable Treasury Board guidance.
