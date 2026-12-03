@@ -1,6 +1,6 @@
 # Workspace Role Expiry
 
-This document describes the proposed expiry workflow for workspace role assignments in `UserRoleLinks`.
+This document describes the proposed expiry workflow for workspace role assignments in `UserRoleLinks`. Each workspace has an expiry date. That date is the default expiry for Collaborator and GoC-user assignments.
 
 The expiry applies to each workspace-role assignment, not to the user's global identity or to the workspace itself.
 
@@ -27,11 +27,19 @@ The following active workspace roles expire:
 
 `Removed` (`1`) and `DisabledUser` (`6`) are already non-access roles. They should not create or maintain an active expiry.
 
+Collaborator (`4`) and GoC-user assignments (including `Guest` (`5`)) use the workspace expiry date as their default role expiry. A workspace lead or admin may select an earlier date, but not a later one. Other expiring roles continue to use an explicitly selected expiry.
+
 ### Access types not represented by a workspace role
 
 DataHub administrator elevated access and approver, CBR owner, and support roles are outside this `UserRoleLinks` expiry mechanism. They are not workspace-role assignments and must not be changed by the workspace role expiry job.
 
 ## Data Model
+
+Each workspace must have an expiry date:
+
+| Property | C# Type | Notes |
+|---|---|---|
+| `WorkspaceExpiryDate` | `DateTimeOffset` | Required workspace expiry; stored and compared in UTC |
 
 Add an expiry field to `UserRoleLinks`:
 
@@ -50,22 +58,24 @@ Use `null` for:
 - `Removed`
 - `DisabledUser`
 
-For an expiring role, `RoleExpiryDate` must be in the future when the assignment is created or renewed.
+For an expiring role, `RoleExpiryDate` must be in the future when the assignment is created or renewed. For Collaborator and GoC-user assignments, the default `RoleExpiryDate` is the workspace's `WorkspaceExpiryDate`; an explicitly selected earlier date is allowed. No role expiry may be later than the workspace expiry.
 
-If the role is changed to `WorkspaceLead` or `Admin`, clear `RoleExpiryDate`. If the role is changed to an expiring role, the workspace lead or admin must select the expiry date explicitly.
+If the role is changed to `WorkspaceLead` or `Admin`, clear `RoleExpiryDate`. When a role is changed to an expiring role, apply the default and override rules for the new role and user type.
 
 ## Expiry Selection Policy
 
-There is no default expiry duration.
+Collaborator and GoC-user assignments use the workspace expiry date as their default; managers may choose an earlier expiry for an individual assignment. This workspace date may be more than one year in the future.
 
-For every role subject to expiry:
+For Collaborator and GoC-user assignments:
 
-- A workspace lead or admin selects the expiry date when assigning or renewing the role.
-- The selected date must be in the future.
-- The selected date must be no more than one year from the date the assignment or renewal is made.
-- There is no predefined expiration interval such as 30, 90, or 365 days; the date may be any future date within the one-year limit.
+- Prepopulate the expiry with `WorkspaceExpiryDate` when assigning or renewing the role.
+- Allow a workspace lead or admin to choose an earlier date; it must be in the future.
+- Do not allow an assignment expiry later than `WorkspaceExpiryDate`.
+- When the workspace expiry changes, update assignments still using the previous workspace expiry to the new date. Preserve earlier user-specific dates and audit each resulting role-expiry change.
 
-The assignment and renewal UIs must enforce the one-year maximum and must not preselect or silently apply a default date. The authorization and audit logic must use the selected `RoleExpiryDate`.
+For other expiring roles, a workspace lead or admin selects the expiry date when assigning or renewing. It must be in the future, no more than one year from the assignment or renewal, and no later than `WorkspaceExpiryDate`.
+
+The assignment and renewal UIs must clearly show the workspace expiry used as the default. The authorization and audit logic must use the resulting `RoleExpiryDate`.
 
 ## Assignment Workflow
 
@@ -77,12 +87,13 @@ sequenceDiagram
     participant DB as FSDH Database
 
     Owner->>UI: Add or update workspace role
-    UI->>Portal: Submit user, workspace, role, and expiry
+    UI->>Portal: Submit user, workspace, role, and optional expiry override
     Portal->>DB: Load existing UserRoleLinks row
+    Portal->>DB: Load WorkspaceExpiryDate
     alt Role is Workspace Lead or Admin
         Portal->>DB: Clear RoleExpiryDate and expiry audit fields
     else Role is an active expiring role
-        Portal->>Portal: Validate expiry is future-dated
+        Portal->>Portal: Apply workspace default for Collaborator/GoC user, then validate expiry
         Portal->>DB: Set RoleExpiryDate
     else Role is Removed or Disabled
         Portal->>DB: Set non-access role and clear expiry
@@ -92,7 +103,7 @@ sequenceDiagram
     Portal-->>Owner: Confirm assignment
 ```
 
-The assignment UI should require an expiry date for every role subject to expiry and should not silently inherit `Approved_DT` or preselect a default date. The selected date must be future-dated and no more than one year from the assignment date.
+The assignment UI should default Collaborator and GoC-user assignments to `WorkspaceExpiryDate` and allow an earlier user-specific expiry. For other expiring roles, it should require an explicitly selected expiry. Do not inherit `Approved_DT`. Every selected or defaulted expiry must be future-dated and no later than the workspace expiry; other expiring roles are also subject to the one-year maximum.
 
 Workspace leads and admins may still manage the assignment, but the system must prevent them from entering or changing an expiry for their own exempt role.
 
@@ -109,14 +120,16 @@ sequenceDiagram
 
     Manager->>Portal: Open expired or expiring assignment
     Portal->>DB: Load UserRoleLinks and current role
-    Manager->>Portal: Select renewal expiry
-    Portal->>Portal: Validate role is not exempt, expiry is future-dated, and expiry is within one year
+    Manager->>Portal: Confirm workspace default or select earlier expiry
+    Portal->>Portal: Validate role is not exempt, expiry is future-dated, and expiry is within policy
     Portal->>DB: Set new future RoleExpiryDate
     Portal->>DB: Recompute ExternalUser.UserExpiryDate from latest active role expiry
     Portal->>DB: Record renewal actor and timestamp
     Portal->>Email: Send renewal confirmation
     Portal-->>Manager: Confirm renewal
 ```
+
+For Collaborator and GoC-user renewals, prepopulate the current workspace expiry and allow an earlier date. Renewal must not set an expiry later than the workspace expiry. For other expiring roles, retain the explicit selection and one-year maximum.
 
 Renewal must not change an assignment to an unlimited role, create a duplicate `UserRoleLinks` row, or automatically grant a different role.
 
@@ -174,6 +187,8 @@ AND (RoleId is WorkspaceLead or Admin
      OR RoleExpiryDate is not null
      AND RoleExpiryDate > current UTC time)
 ```
+
+For Collaborator and GoC-user assignments, the stored `RoleExpiryDate` is the workspace default or an earlier user-specific date, so checking it also enforces the workspace expiry boundary.
 
 Authorization failures should result in no workspace role claim for the expired assignment.
 
@@ -367,9 +382,13 @@ For expiring roles, resource synchronization should use the same active-assignme
 
 | Scenario | Required behavior |
 |---|---|
-| Role changes from Guest to Collaborator | Require a future expiry selected by a workspace lead or admin, within one year of the change |
+| Collaborator or GoC user is assigned or renewed | Default `RoleExpiryDate` to `WorkspaceExpiryDate`; allow an earlier future date, never a later one |
+| Other expiring role is assigned or renewed | Require an explicitly selected future expiry within one year and no later than `WorkspaceExpiryDate` |
+| Workspace expiry is already past | Do not create or renew an expiring role using that date; require the workspace expiry to be extended first |
+| Workspace expiry changes | Update Collaborator and GoC-user assignments still using the former workspace expiry; preserve earlier overrides and audit each change |
+| Role changes from Guest to Collaborator | Apply the Collaborator/GoC-user workspace default and allow an earlier future date |
 | Role changes from Collaborator to Workspace Lead | Clear role expiry |
-| Role changes from Workspace Lead to Guest | Set a future expiry |
+| Role changes from Workspace Lead to Guest | Apply the workspace default or an earlier future expiry |
 | Role expires while the user has another active role | Revoke only the expired assignment; preserve other valid workspace or role access |
 | External role expires while another external role remains | Recompute `ExternalUser.UserExpiryDate` to the latest remaining active role expiry |
 | External role expires and no active expiring role remains | Set `ExternalUser.UserExpiryDate` to an inactive expiry and deny further external access |
@@ -390,6 +409,8 @@ For expiring roles, resource synchronization should use the same active-assignme
 - Clear authorization and workspace-role caches daily so cached role claims are refreshed against `RoleExpiryDate`; continue checking expiry during every authorization request rather than relying on cache clearing alone.
 - On access, use the central active-role predicate before creating role claims or granting resource access.
 - Add database indexes for `RoleExpiryDate` and `(Project_ID, RoleExpiryDate)`.
+- Require a future `WorkspaceExpiryDate` for every workspace and load it when assigning or renewing expiring roles.
+- When a workspace expiry changes, update role expiries that still match the previous workspace expiry and recompute any affected external user's `UserExpiryDate` atomically.
 - Centralize the active-role predicate so UI, claims, and resource synchronization use the same rules.
 - Recompute and persist `ExternalUser.UserExpiryDate` atomically with every external role assignment, renewal, role change, removal, or expiry.
 - Query the latest active external role expiry from `UserRoleLinks` rather than copying the expiry of an unrelated workspace.
