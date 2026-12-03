@@ -51,6 +51,17 @@ The PyFunctions application is an Azure Functions app that synchronizes workspac
 
 **Purpose:** Manages Databricks workspace users (create, update, delete), group membership, and secret scopes backed by Azure Key Vault.
 
+### 3a. Azure Databricks (Account Groups SCIM API, through the workspace host)
+
+| API | Operations |
+|---|---|
+| `GET https://<workspace-host>/api/2.0/account/scim/v2/Groups/<group-id>` | Read the members of an account group |
+| `PATCH https://<workspace-host>/api/2.0/account/scim/v2/Groups/<group-id>` | Add and remove account group members |
+
+Called with `workspace_client.api_client.do(...)` from the `databricks-sdk`, because the SDK's workspace groups API only manages workspace-local groups.
+
+**Purpose:** Keeps the membership of the workspace's Unity Catalog account groups (`<databricks-workspace>-lead`, `-user`, `-guest`) in sync with the workspace roles. See [Databricks & Unity RBAC Role Mapping](../RBAC/Databricks-RBAC-Unity.md#unity-catalog-account-groups).
+
 ### 4. Azure Service Bus
 
 | SDK Package | API Operations |
@@ -86,6 +97,7 @@ The following Azure RBAC roles should be assigned to the service principal (App 
 | **Storage Account(s)** | `User Access Administrator` | Required to create and delete role assignments (`role_assignments.create`, `role_assignments.delete_at_scope`) on storage accounts |
 | **Resource Group(s)** | `Reader` | Required to resolve resource scopes for role assignment operations |
 | **Databricks Workspace(s)** | Workspace Admin (via service principal) | Required to manage users, groups, and secret scopes in Databricks |
+| **Databricks Account Groups** | Permission to manage the members of the workspace's `-lead`/`-user`/`-guest` account groups (account admin, or group manager on those groups) | Required to update account group membership through the account groups SCIM API |
 | **Service Bus Namespace** | `Azure Service Bus Data Sender` | Required to send messages to queues (`bug-report`, `infrastructure-health-check-results`) |
 | **Service Bus Namespace** | Queue trigger requires `Azure Service Bus Data Receiver` | Required to receive messages from the `user-run-request` queue |
 
@@ -120,6 +132,7 @@ The application uses `ClientSecretCredential` (client ID + client secret) for al
 | Key Vault (management plane) | `Key Vault Contributor` |
 | Key Vault (data plane) | Access Policy with Secret `Get`, `List` |
 | Databricks Workspace | Admin-level service principal access |
+| Databricks Account Groups | Manage members of the workspace's `-lead`/`-user`/`-guest` groups |
 | Service Bus Namespace | `Azure Service Bus Data Sender` + `Azure Service Bus Data Receiver` |
 
 ---

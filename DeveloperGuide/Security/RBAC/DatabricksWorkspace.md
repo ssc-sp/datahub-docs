@@ -27,10 +27,20 @@ Roles in the workspace definition are mapped to Databricks groups:
 
 **Important note:** `Guest` refers to GoC guest users. GCCF users cannot join the databricks workspace.
 
+Roles are also mapped to the workspace's Unity Catalog account groups, which grant access to the workspace's external location and catalog:
+
+- `Owner` -> `<databricks-workspace>-lead`
+- `Admin` -> `<databricks-workspace>-lead`
+- `User` -> `<databricks-workspace>-user`
+- `Guest` -> `<databricks-workspace>-guest`
+
+See [Databricks & Unity RBAC Role Mapping](Databricks-RBAC-Unity.md#unity-catalog-account-groups) for details.
+
 ## Behavior
 
 - Users with Role == Removed are deleted from the workspace.
 - Users are created if missing and updated to the correct group if present.
+- Users are added to the Unity Catalog account group for their role and removed from the others; users with Role == Removed are removed from all three.
 - A secret scope named dh-workspace is created if missing, backed by the project key vault, with initial_manage_principal set to users.
 
 ## Target resource
