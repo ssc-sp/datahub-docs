@@ -24,8 +24,38 @@ When the workspace definition is synchronized, the Resource Provisioner:
 2. Finds or creates the matching Databricks user.
 3. Adds the user to the role-mapped Databricks group.
 4. Deletes users with `Role == Removed` from the workspace.
+5. Synchronizes the membership of the workspace's Unity Catalog account groups (see below).
 
-The group mapping is currently implemented as a direct role-to-group lookup and is not creating separate account groups such as `project_admins` or `project_guests`.
+The workspace group mapping is a direct role-to-group lookup and does not create separate groups such as `project_admins` or `project_guests`.
+
+## Unity Catalog account groups
+
+The `azure-databricks` and `azure-databricks-enhanced` Terraform modules create three Databricks account groups per workspace, assign them to the workspace, and grant them access to the workspace's external location (`<databricks-workspace>-datahub`) and catalog. The groups are named after the Databricks workspace, `<resource_prefix>-dbk-<acronym>-<environment>`:
+
+- `<databricks-workspace>-lead`
+- `<databricks-workspace>-user`
+- `<databricks-workspace>-guest`
+
+For example, workspace `DT1` on dev has `g2dc-cto-fsdh-dbk-dt1-dev-lead`, `g2dc-cto-fsdh-dbk-dt1-dev-user` and `g2dc-cto-fsdh-dbk-dt1-dev-guest`.
+
+The Terraform modules only create the groups. Their membership is kept in sync by `synchronize_unity_catalog_account_groups()` in `databricks_utils.py`, which runs on every workspace user sync. The role-to-group mapping is defined in `get_unity_catalog_account_group_lookup()`:
+
+| Portal role | Definition role | Account group |
+| --- | --- | --- |
+| Workspace Lead | `Owner` | `<databricks-workspace>-lead` |
+| Admin | `Admin` | `<databricks-workspace>-lead` |
+| Collaborator | `User` | `<databricks-workspace>-user` |
+| Guest | `Guest` | `<databricks-workspace>-guest` |
+
+On each sync the function:
+
+1. Finds the three groups among the groups assigned to the workspace, by name (`-dbk-<acronym>-` plus the `-lead`/`-user`/`-guest` suffix). No extra configuration is needed. Workspaces without these groups are skipped.
+2. Adds each user to the group for their role.
+3. Removes a user from the other two groups when their role changes.
+4. Removes users with `Role == Removed` from all three groups. These users are already deleted from the workspace at this point, so they are also matched by email.
+5. Leaves members that aren't users in the workspace definition (for example service principals) alone.
+
+Membership is read and updated with the Databricks account groups SCIM API through the workspace host (`GET`/`PATCH https://<workspace-host>/api/2.0/account/scim/v2/Groups/<group-id>`), the same endpoint the Terraform modules use to create the groups.
 
 ## Unity Catalog permissions
 
@@ -51,7 +81,7 @@ The current Resource Provisioner code does not create or manage:
 - `READ FILES` / `WRITE FILES` grants on external locations
 - Access Connector setup for workspace storage access
 
-These are therefore not part of the current code path and should not be described as active behavior in this document.
+External locations, their grants and the `-lead`/`-user`/`-guest` account groups are created by the Terraform modules; the Resource Provisioner only manages the groups' membership.
 
 ## Current implementation summary
 
@@ -63,6 +93,12 @@ The Resource Provisioner currently implements a simple user synchronization mode
 - `Guest` -> `project_users`
 
 And applies Unity Catalog grants directly to the user principal at the catalog level using the preset values above.
+
+It also keeps the Unity Catalog account groups in sync:
+
+- `Owner` and `Admin` -> `<databricks-workspace>-lead`
+- `User` -> `<databricks-workspace>-user`
+- `Guest` -> `<databricks-workspace>-guest`
 
 This is the behavior represented in the current code and is the basis for the role mapping shown here.
 
