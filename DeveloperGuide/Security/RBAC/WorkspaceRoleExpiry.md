@@ -4,6 +4,12 @@ This document describes the proposed expiry workflow for workspace assignments i
 
 `RoleExpiryDate` is the expiry of a workspace assignment, not of a role or the user's global identity. An active workspace assignment has a `RoleId` that grants access and, if that ID is subject to expiry, a `RoleExpiryDate` later than the current UTC time. `WorkspaceLead` and `Admin` assignments do not expire. `ExternalUser.UserExpiryDate` is the latest `RoleExpiryDate` across an external user's active workspace assignments with an expiring `RoleId`.
 
+> This change would
+>
+>- hide and automate the global expiry for external users
+>- add expiry of workspace assignments for both external and GoC users
+>- add global expiry date for workspaces
+
 ## Scope
 
 ### Workspace assignments excluded from expiry
@@ -190,19 +196,19 @@ sequenceDiagram
     participant DB as FSDH Database
     participant Auth as Authorization Services
 
-    User->>Portal: Request workspace access
+    User->>Portal: Open a workspace page or use a workspace resource
     Portal->>DB: Load the UserRoleLinks assignment
     Portal->>Portal: Compare RoleExpiryDate with current UTC time
     alt Assignment is active
         Portal->>Auth: Include the role from the active workspace assignment
         Auth-->>Portal: Authorization or UI access allowed
-        Portal-->>User: Provide requested workspace access
+        Portal-->>User: Provide the workspace page or resource
     else Assignment is expired
         Portal->>DB: Optionally mark the assignment expired
         Portal->>DB: Recompute ExternalUser.UserExpiryDate from remaining active role expiries
         Portal->>Auth: Exclude the role from the expired workspace assignment
         Auth-->>Portal: Authorization or UI access denied
-        Portal-->>User: Display expired-access state
+        Portal-->>User: Return the standard access-denied response
     end
 ```
 
