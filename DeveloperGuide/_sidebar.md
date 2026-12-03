@@ -65,15 +65,14 @@
 
 - Overview
 
-  - [README](/DeveloperGuide/Overview/README.md)
-  - [Cloud environments](/DeveloperGuide/Overview/Cloud-environments.md)
-  - [Microservice Architecture](/DeveloperGuide/Overview/Microservice_Architecture.md)
-  - [Network view](/DeveloperGuide/Overview/network-view.md)
+  - [README](/DeveloperGuide/README.md)
+  - [Workspace provisioning](/DeveloperGuide/Architecture/WorkspaceProvisioning.md)
+  - [Network view](/DeveloperGuide/Architecture/network-view.md)
   - Artifacts
 
-    - [Infra Functions](/DeveloperGuide/Overview/Artifacts/InfraFunctions.md)
-    - [RBAC Synchronizer](/DeveloperGuide/Overview/Artifacts/RBACSynchronizer.md)
-    - [Resource Provisioner](/DeveloperGuide/Overview/Artifacts/ResourceProvisioner.md)
+    - [Infra Functions](/DeveloperGuide/Architecture/InfraFunctions.md)
+    - [RBAC Synchronizer](/DeveloperGuide/Architecture/RBACSynchronizer.md)
+    - [Resource Provisioner](/DeveloperGuide/Architecture/ResourceProvisioner.md)
 
 - ProtectedB
 
