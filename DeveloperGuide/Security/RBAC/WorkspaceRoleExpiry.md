@@ -1,23 +1,23 @@
 # Workspace Role Expiry
 
-This document describes the proposed expiry workflow for workspace role assignments in `UserRoleLinks`. The workspace expiry is the default and maximum expiry for every expiring role. In Phase 1, all role expiries match the workspace expiry; in Phase 2, workspace leads may set an earlier expiry for an unexpired assignment.
+This document describes the proposed expiry workflow for workspace assignments in `UserRoleLinks`. A workspace assignment is one user's role in one workspace, represented by a `UserRoleLinks` row. The workspace expiry is the default and maximum expiry for every expiring assignment. In Phase 1, all assignment expiries match the workspace expiry; in Phase 2, workspace leads may set an earlier expiry.
 
-The expiry applies to each workspace-role assignment, not to the user's global identity or to the workspace itself.
+`RoleExpiryDate` is the expiry of a workspace assignment, not of a role or the user's global identity. An active workspace assignment has a `RoleId` that grants access and, if that ID is subject to expiry, a `RoleExpiryDate` later than the current UTC time. `WorkspaceLead` and `Admin` assignments do not expire. `ExternalUser.UserExpiryDate` is the latest `RoleExpiryDate` across an external user's active workspace assignments with an expiring `RoleId`.
 
 ## Scope
 
-### Roles excluded from expiry
+### Workspace assignments excluded from expiry
 
-A role assignment does not expire when its `RoleId` is:
+A workspace assignment does not expire when its `RoleId` is:
 
 - `WorkspaceLead` (`2`)
 - `Admin` (`3`)
 
-These roles retain their existing access until they are explicitly changed or removed.
+These assignments retain their existing access until their `RoleId` is explicitly changed or the assignment is removed.
 
-### Roles subject to expiry
+### Workspace assignments subject to expiry
 
-The following active workspace roles expire:
+Assignments with the following active workspace-role IDs are subject to expiry:
 
 - `Collaborator` (`4`)
 - `Guest` (`5`)
@@ -27,11 +27,11 @@ The following active workspace roles expire:
 
 `Removed` (`1`) and `DisabledUser` (`6`) are already non-access roles. They should not create or maintain an active expiry.
 
-In Phase 1, every active expiring role uses its workspace's `WorkspaceExpiryDate` as its `RoleExpiryDate`, and the date is hidden from users. In Phase 2, end users can view their expiry in the workspace UI, while workspace leads can view and customize it for an unexpired assignment. Any custom date must be in the future and strictly before the workspace expiry.
+In Phase 1, each active workspace assignment with one of these roles uses its workspace's `WorkspaceExpiryDate` as its `RoleExpiryDate`, and the date is hidden from users. In Phase 2, end users can view their assignment expiry in the workspace UI, while workspace leads can view and customize another user's workspace assignment. Exempt `WorkspaceLead` and `Admin` assignments have no expiry to customize. Any custom date must be in the future and strictly before the workspace expiry.
 
-### Access types not represented by a workspace role
+### Access types not represented by a workspace assignment
 
-DataHub administrator elevated access and approver, CBR owner, and support roles are outside this `UserRoleLinks` expiry mechanism. They are not workspace-role assignments and must not be changed by the workspace role expiry job.
+DataHub administrator elevated access and approver, CBR owner, and support roles are outside this `UserRoleLinks` expiry mechanism. They are not workspace assignments and must not be changed by the workspace-assignment expiry job.
 
 ## Implementation Phases
 
@@ -43,22 +43,22 @@ Phase 1 implements the internal expiry, authorization, audit, external-user sync
 - Keep `RoleExpiryDate` hidden from users in assignment, workspace, and role-management UI during Phase 1.
 - Do not provide a post-expiry renewal workflow. `RoleExpiryDate` is system-managed and follows the workspace expiry.
 - Use `RoleExpiryDate` internally for authorization and resource synchronization.
-- Implement audit history for role and expiry changes.
-- In Phase 1, derive `ExternalUser.UserExpiryDate` from the latest active expiry across that user's external workspace roles. Recompute it whenever an external role or its workspace expiry changes.
+- Implement audit history for workspace-assignment `RoleId` and expiry-date changes.
+- In Phase 1, derive `ExternalUser.UserExpiryDate` from the latest expiry across that user's active external workspace assignments with an expiring `RoleId`. Recompute it whenever an external workspace assignment or its expiry changes.
 - Provide an FSDH-admin flow to globally deactivate an external user using `ExternalUser.UserDeactivatedAt`.
 - Do not implement email or in-app notifications.
 - Do not create a notification window, notification throttle, or notification delivery state.
 
-When an expiring role is assigned, the system sets `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate`, regardless of user or role type. Workspace expiry changes update role expiries for assignments that have not already expired; they must not reactivate expired assignments. Any affected external user's `UserExpiryDate` is recomputed from all remaining active external workspace-role expiries.
+When a workspace assignment with an expiring `RoleId` is created, the system sets `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate`, regardless of user type. A workspace expiry change updates every unexpired assignment in that workspace only; it must not change assignments in other workspaces or reactivate expired assignments. Any affected external user's `UserExpiryDate` is recomputed from all remaining active external workspace assignments with an expiring `RoleId`.
 
 ### Phase 2
 
 Phase 2 completes the remaining user-facing and operational features: expiry customization, renewal/reactivation, and notifications.
 
-- Allow workspace leads to view and set a custom future `RoleExpiryDate` when assigning an expiring role or editing an unexpired assignment; the custom date must be strictly before `WorkspaceExpiryDate`. The assigned user may view the effective date in the workspace UI but cannot edit it.
+- Allow workspace leads to view and set a custom future `RoleExpiryDate` when creating or customizing another user's workspace assignment with an expiring `RoleId`; the custom date must be strictly before `WorkspaceExpiryDate`. The assigned user may view the effective date in the workspace UI but cannot edit it.
 - Display each end user's effective `RoleExpiryDate` in that user's workspace view as read-only.
-- Allow workspace leads to renew an active expiring role or renew and reactivate an expired assignment when the user and workspace remain eligible. The renewed expiry must be in the future and no later than `WorkspaceExpiryDate`; a custom expiry must be strictly before it.
-- Send upcoming-expiry notifications to workspace leads and admins, and summaries for newly expired roles.
+- Allow workspace leads to renew an active workspace assignment with an expiring `RoleId`, or renew and reactivate an expired assignment when the user and workspace remain eligible. The renewed expiry must be in the future and no later than `WorkspaceExpiryDate`; a custom expiry must be strictly before it.
+- Send upcoming-expiry notifications to workspace leads and admins, and summaries for newly expired workspace assignments.
 - Track notification delivery and throttling by assignment and notification window; keep notification retries separate from resource-synchronization retries.
 
 Email notification details in this document are Phase 2 and are not part of Phase 1.
@@ -75,7 +75,7 @@ Add an expiry field to `UserRoleLinks`:
 
 | Property | C# Type | Notes |
 |---|---|---|
-| `RoleExpiryDate` | `DateTimeOffset?` | Access expiry for the workspace-role assignment |
+| `RoleExpiryDate` | `DateTimeOffset?` | Access expiry for this workspace assignment |
 
 The active assignment field should use `DateTimeOffset` and UTC for timezone-safe comparisons. The existing `Approved_DT` remains the role-assignment or approval timestamp and is not automatically equivalent to the expiry.
 
@@ -88,15 +88,15 @@ Use `null` for:
 - `Removed`
 - `DisabledUser`
 
-For every expiring role, set `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate` when the assignment is created or renewed. The workspace expiry must be in the future. In Phase 1, do not allow per-user expiry overrides or renewal. In Phase 2, a workspace lead may set a custom future date strictly before the workspace expiry when assigning, renewing, or editing an unexpired assignment.
+For every workspace assignment with an expiring `RoleId`, set `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate` when the assignment is created or renewed. The workspace expiry must be in the future. In Phase 1, do not allow per-user expiry overrides or renewal. In Phase 2, a workspace lead may set a custom future date strictly before the workspace expiry when assigning, renewing, or editing an unexpired assignment.
 
-If the role is changed to `WorkspaceLead` or `Admin`, clear `RoleExpiryDate`. When a role is changed to an expiring role, default `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate`; in Phase 2, a workspace lead may set an earlier custom date.
+If the assignment's `RoleId` changes to `WorkspaceLead` or `Admin`, clear `RoleExpiryDate`. When the assignment's `RoleId` changes to an expiring ID, default `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate`; in Phase 2, a workspace lead may set an earlier custom date.
 
 ## Workspace-Based Expiry Policy
 
-The workspace expiry is the default and maximum expiry for every expiring role; it may be more than one year in the future. Phase 2 workspace leads may set an earlier custom expiry for an unexpired assignment. In Phase 2, the assigned user can view the effective expiry in the workspace UI but cannot edit it.
+The workspace expiry is the default and maximum expiry for every workspace assignment with an expiring `RoleId`; it may be more than one year in the future. Phase 2 workspace leads may set an earlier custom expiry for an unexpired assignment. In Phase 2, the assigned user can view the effective assignment expiry in the workspace UI but cannot edit it.
 
-When a workspace expiry changes, update the `RoleExpiryDate` of each unexpired active role assignment that still uses the previous workspace expiry. Preserve earlier Phase 2 custom dates if they remain before the new workspace expiry; if a custom date is no longer before the new workspace expiry, set it to the new workspace expiry. Audit every resulting change. Preserve assignments that have already expired; changing a workspace expiry must not restore their access. The authorization and audit logic use the resulting `RoleExpiryDate`.
+When a workspace expiry changes, update every unexpired workspace assignment in that workspace to the new `WorkspaceExpiryDate`, including Phase 2 custom dates. Preserve assignments that have already expired; changing a workspace expiry must not restore their access. Do not change assignments in other workspaces. Audit each updated assignment. For affected external users, recompute `ExternalUser.UserExpiryDate` from their active external workspace assignments with an expiring `RoleId` across all workspaces.
 
 ## Assignment Workflow
 
@@ -107,13 +107,13 @@ sequenceDiagram
     participant Portal as FSDH Portal
     participant DB as FSDH Database
 
-    Owner->>UI: Add or update workspace role
+    Owner->>UI: Add or update a workspace assignment
     UI->>Portal: Submit user, workspace, role, and optional Phase 2 expiry
     Portal->>DB: Load existing UserRoleLinks row
     Portal->>DB: Load WorkspaceExpiryDate
-    alt Role is Workspace Lead or Admin
+    alt Assignment RoleId is Workspace Lead or Admin
         Portal->>DB: Clear RoleExpiryDate and expiry audit fields
-    else Role is an active expiring role
+    else Assignment RoleId is subject to expiry
         Portal->>Portal: Validate WorkspaceExpiryDate is in the future
         alt Phase 2 custom expiry supplied
             Portal->>Portal: Validate custom expiry is future-dated and before WorkspaceExpiryDate
@@ -121,17 +121,17 @@ sequenceDiagram
         else No custom expiry supplied
             Portal->>DB: Set RoleExpiryDate to WorkspaceExpiryDate
         end
-    else Role is Removed or Disabled
+    else Assignment RoleId is Removed or Disabled
         Portal->>DB: Set non-access role and clear expiry
     end
-    Portal->>DB: Save role assignment
-    Portal->>DB: Recompute external user's latest workspace role expiry
+    Portal->>DB: Save workspace assignment
+    Portal->>DB: Recompute external user's latest active workspace-assignment expiry
     Portal-->>Owner: Confirm assignment
 ```
 
-For every expiring role, the system defaults `RoleExpiryDate` to `WorkspaceExpiryDate`; do not inherit `Approved_DT`. In Phase 1, the assignment UI does not display or accept an expiry date. In Phase 2, workspace leads can view and customize the expiry when assigning a role or editing an unexpired assignment, and the assigned user can view it read-only in the workspace UI.
+For every workspace assignment with an expiring `RoleId`, the system defaults `RoleExpiryDate` to `WorkspaceExpiryDate`; do not inherit `Approved_DT`. In Phase 1, the assignment UI does not display or accept an expiry date. In Phase 2, workspace leads can view and customize the expiry when assigning a role or editing an unexpired assignment, and the assigned user can view it read-only in the workspace UI.
 
-## Role Expiry and Workspace Changes
+## Assignment Expiry and Workspace Changes
 
 Changing the workspace expiry does not reactivate expired assignments. Phase 1 has no post-expiry renewal or reactivation flow; Phase 2 provides an explicit renewal workflow for eligible assignments.
 
@@ -142,20 +142,19 @@ sequenceDiagram
     participant DB as FSDH Database
 
     Manager->>Portal: Change workspace expiry
-    Portal->>DB: Load active role assignments and previous workspace expiry
-    Portal->>Portal: Select unexpired assignments still using the previous workspace expiry
-    Portal->>Portal: Preserve valid custom dates, identify custom dates no longer before the new expiry
-    Portal->>DB: Update defaulted dates and invalid custom dates to new WorkspaceExpiryDate
+    Portal->>DB: Load active workspace assignments and previous workspace expiry
+    Portal->>Portal: Select all unexpired assignments in the changed workspace
+    Portal->>DB: Set each selected RoleExpiryDate to the new WorkspaceExpiryDate
     Portal->>DB: Audit each role-expiry change
     Portal->>DB: Recompute affected ExternalUser.UserExpiryDate values
     Portal-->>Manager: Confirm workspace expiry change
 ```
 
-The workspace expiry is the only expiry control in Phase 1. In Phase 2, workspace leads may set an earlier expiry for an unexpired assignment, but never a date after the workspace expiry. Extending or shortening the workspace expiry updates assignments that still use the previous workspace expiry and any custom expiry that is no longer before the new workspace expiry; an assignment already expired stays inactive and is not extended.
+The workspace expiry is the only expiry control in Phase 1. In Phase 2, workspace leads may set an earlier expiry for an unexpired assignment, but never a date after the workspace expiry. Changing a workspace expiry resets every unexpired assignment in that workspace to the new workspace expiry, including custom dates; assignments in other workspaces are unchanged. An assignment that has already expired stays inactive and is not extended.
 
 ## Renewal and Reactivation Workflow (Phase 2)
 
-In Phase 2, a workspace lead may renew an expiring role before or after it expires, if the user and workspace are otherwise eligible. Renewal updates the existing assignment; it must not create a duplicate assignment or change the user's role. Renewing an expired assignment reactivates it. The new expiry defaults to `WorkspaceExpiryDate`. A lead may select an earlier future expiry, strictly before `WorkspaceExpiryDate`. The workspace expiry itself must be in the future.
+In Phase 2, a workspace lead may renew an active workspace assignment with an expiring `RoleId`, or renew an expired one, if the user and workspace are otherwise eligible. Renewal updates the existing assignment; it must not create a duplicate assignment or change its `RoleId`. Renewing an expired assignment reactivates it. The new expiry defaults to `WorkspaceExpiryDate`. A lead may select an earlier future expiry, strictly before `WorkspaceExpiryDate`. The workspace expiry itself must be in the future.
 
 ```mermaid
 sequenceDiagram
@@ -178,7 +177,7 @@ sequenceDiagram
 
 The renewed expiry must be in the future and no later than `WorkspaceExpiryDate`; any custom expiry must be strictly earlier. Renewal must not bypass global external-user deactivation, workspace eligibility, or other authorization rules. Synchronize renewed access immediately, and apply the same authorization predicate as for any other active assignment.
 
-Save the role-expiry update and renewal audit record atomically. For external users, recompute `ExternalUser.UserExpiryDate` from all remaining active external workspace roles in the same transaction.
+Save the role-expiry update and renewal audit record atomically. For external users, recompute `ExternalUser.UserExpiryDate` from all remaining active external workspace assignments with an expiring `RoleId` in the same transaction.
 
 ## Expiration on Access
 
@@ -195,13 +194,13 @@ sequenceDiagram
     Portal->>DB: Load the UserRoleLinks assignment
     Portal->>Portal: Compare RoleExpiryDate with current UTC time
     alt Assignment is active
-        Portal->>Auth: Include the workspace role
+        Portal->>Auth: Include the role from the active workspace assignment
         Auth-->>Portal: Authorization or UI access allowed
         Portal-->>User: Provide requested workspace access
     else Assignment is expired
         Portal->>DB: Optionally mark the assignment expired
         Portal->>DB: Recompute ExternalUser.UserExpiryDate from remaining active role expiries
-        Portal->>Auth: Exclude the workspace role
+        Portal->>Auth: Exclude the role from the expired workspace assignment
         Auth-->>Portal: Authorization or UI access denied
         Portal-->>User: Display expired-access state
     end
@@ -211,7 +210,7 @@ sequenceDiagram
 
 Every authorization and resource-access check treats an assignment as inactive once its `RoleExpiryDate` is reached, using the current UTC time. The daily workflow below also triggers the Python resource-synchronization function to remove provisioned access from downstream resources.
 
-When an expired assignment is encountered during access, leave the role assignment unchanged and deny access based on `UserRoleLinks.RoleExpiryDate`. Authorization must bypass stale caches so expired access is not retained beyond the next authorization check.
+When an expired assignment is encountered during access, leave the workspace assignment unchanged and deny access based on `UserRoleLinks.RoleExpiryDate`. Clear cached assignment claims during the daily cache refresh.
 
 ## Authorization Enforcement
 
@@ -235,13 +234,13 @@ AND (RoleId is WorkspaceLead or Admin
 
 Every expiring assignment's `RoleExpiryDate` matches its workspace's expiry date, so checking it enforces the workspace expiry boundary.
 
-Authorization failures should result in no workspace role claim for the expired assignment.
+Authorization failures should result in no claim for the expired workspace assignment.
 
-DataHub administrators retain elevated access only through the existing elevated-support mechanism and must not have that access inferred from an expired role link.
+DataHub administrators retain elevated access only through the existing elevated-support mechanism and must not have that access inferred from an expired workspace assignment.
 
 ## Global External User Deactivation (Phase 1)
 
-An FSDH admin can globally deactivate an external user. This is an identity-level action, separate from workspace role expiry: it denies the user access across all workspaces even if workspace-role assignments remain active. Set `ExternalUser.UserDeactivatedAt` to the current UTC time, and record the acting admin, timestamp, and reason in the audit history. Do not change workspace role assignments or overwrite the derived `ExternalUser.UserExpiryDate`.
+An FSDH admin can globally deactivate an external user. This is an identity-level action, separate from workspace assignment expiry: it denies the user access across all workspaces even if workspace assignments remain active. Set `ExternalUser.UserDeactivatedAt` to the current UTC time, and record the acting admin, timestamp, and reason in the audit history. Do not change workspace assignments or overwrite the derived `ExternalUser.UserExpiryDate`.
 
 ```mermaid
 sequenceDiagram
@@ -263,29 +262,29 @@ sequenceDiagram
     Portal-->>Admin: Confirm global deactivation
 ```
 
-Authorization and resource synchronization must treat `UserDeactivatedAt` as a global deny, independently of `UserExpiryDate` and every `RoleExpiryDate`. The deactivation must take effect immediately; workspace expiry changes or active role assignments must not restore access.
+Authorization and resource synchronization must treat `UserDeactivatedAt` as a global deny, independently of `UserExpiryDate` and every `RoleExpiryDate`. The deactivation must take effect immediately; workspace expiry changes or active workspace assignments must not restore access.
 
 ## External User Global Expiry Synchronization
 
-`ExternalUser.UserExpiryDate` represents the external user's effective global expiry. A user has at most one role at a time in a workspace, but may have roles in multiple workspaces. Whenever an external user's workspace role or its expiry changes, including renewal and Phase 2 customization, the portal must recompute it from the latest expiry date across all active external-workspace roles in `UserRoleLinks`.
+`ExternalUser.UserExpiryDate` represents the external user's effective global expiry. A user has at most one workspace assignment at a time in a workspace, but may have assignments in multiple workspaces. Whenever an external user's workspace assignment, its `RoleId`, or its expiry changes, including renewal and Phase 2 customization, the portal must recompute it from the latest expiry date across all active external workspace assignments with an expiring `RoleId` in `UserRoleLinks`.
 
 The synchronized value is:
 
 ```text
 max(RoleExpiryDate)
-for active expiring role assignments belonging to the external user's PortalUser
+for active expiring workspace assignments belonging to the external user's PortalUser
 ```
 
 The synchronization rules are:
 
-- Assign or change an external role: set `ExternalUser.UserExpiryDate` to the latest future expiry across all active expiring roles.
-- Renew an external role: recompute `ExternalUser.UserExpiryDate` after reactivating the assignment.
-- Change an external role to `WorkspaceLead` or `Admin`: recompute from the remaining external role expiries. Internal exempt roles do not extend or replace the external identity expiry.
-- Remove or expire an external role: recompute from the remaining active expiring roles.
-- If no active expiring role remains: set `ExternalUser.UserExpiryDate` to the current UTC time or another clearly defined inactive expiry value.
-- If one or more active expiring roles remain: set `ExternalUser.UserExpiryDate` to the latest of those role expiry dates.
+- Create or change an external workspace assignment: set `ExternalUser.UserExpiryDate` to the latest future expiry across all active external workspace assignments with an expiring `RoleId`.
+- Renew an external workspace assignment: recompute `ExternalUser.UserExpiryDate` after reactivating the assignment.
+- Change an external workspace assignment's `RoleId` to `WorkspaceLead` or `Admin`: recompute from the remaining active external workspace assignments with an expiring `RoleId`. Exempt roles do not extend or replace the external identity expiry.
+- Remove or expire an external workspace assignment: recompute from the remaining active external workspace assignments with an expiring `RoleId`.
+- If no active external workspace assignment with an expiring `RoleId` remains: set `ExternalUser.UserExpiryDate` to the current UTC time or another clearly defined inactive expiry value.
+- If one or more active external workspace assignments with an expiring `RoleId` remain: set `ExternalUser.UserExpiryDate` to the latest of their `RoleExpiryDate` values.
 
-This means the external user's existing global expiry is maintained at the same value as the longest-running active workspace-role expiry. It does not reset on an unrelated role update, and a shorter expiry in one workspace cannot shorten a later expiry from another active assignment.
+This means the external user's existing global expiry is maintained at the same value as the latest expiry among active external workspace assignments with an expiring `RoleId`. It does not reset on an unrelated assignment update, and a shorter expiry in one workspace cannot shorten a later expiry from another active assignment.
 
 The role-link update and `ExternalUser.UserExpiryDate` update must be saved atomically. The append-only `UserRoleLinkAudit` record should also be written in the same transaction.
 
@@ -311,7 +310,7 @@ The notification service should not send an email for every authorization check.
 
 For external users, emails should be coordinated with the existing external invitation and global expiry workflows.
 
-### Daily Processing of Newly Expired Roles
+### Daily Processing of Newly Expired Workspace Assignments
 
 A daily workflow should find active expiring assignments whose `RoleExpiryDate` has passed and that have not yet been processed for that expiry date. The Phase 1 workflow handles downstream resource synchronization; notification is deferred to Phase 2. Authorization must deny expired assignments immediately, independently of the workflow.
 
@@ -333,13 +332,13 @@ The workflow should:
 - Compare `RoleExpiryDate` with the current UTC time and exclude exempt, removed, and disabled roles.
 - Trigger the Python resource-synchronization function for the affected assignments so downstream access is removed.
 - Track synchronization outcomes by assignment and expiry date. Retry failed actions without skipping incomplete resource synchronization.
-- Record automatic expiry in the audit history when the role state is changed.
+- Record automatic expiry in the audit history when the workspace assignment's state changes.
 
-In Phase 2, group newly expired roles and send the documented summaries to active workspace leads and admins.
+In Phase 2, group newly expired workspace assignments and send the documented summaries to active workspace leads and admins.
 
-### Notify Workspace Leads and Admins of Upcoming Role Expiry
+### Notify Workspace Leads and Admins of Upcoming Assignment Expiry
 
-Workspace leads and admins should receive an email when expiring roles in their workspace are approaching expiry. This upcoming-expiry notification may run when a workspace or workspace-user management page is accessed, or when the role-expiry data is loaded; the daily workflow above handles roles that have already expired.
+Workspace leads and admins should receive an email when workspace assignments with expiring `RoleId` values in their workspace are approaching expiry. This upcoming-expiry notification may run when a workspace or workspace-user management page is accessed, or when the workspace-assignment expiry data is loaded; the daily workflow above handles assignments that have already expired.
 
 ```mermaid
 sequenceDiagram
@@ -361,13 +360,13 @@ The notification query should include only active assignments with an expiry in 
 
 It should exclude:
 
-- `WorkspaceLead` and `Admin` role assignments,
+- assignments with `WorkspaceLead` or `Admin` `RoleId` values,
 - `Removed` and `DisabledUser` assignments,
 - already expired assignments,
 - assignments that have been renewed or whose workspace expiry has changed since the most recent notification,
 - and duplicate users or workspaces.
 
-Recipients should be active `WorkspaceLead` or `Admin` role assignments in the affected workspace. They should be resolved from `UserRoleLinks` and only include users with a valid email address.
+Recipients should have active workspace assignments with `WorkspaceLead` or `Admin` roles in the affected workspace. Resolve them from `UserRoleLinks` and include only users with a valid email address.
 
 The email should contain one summary for the workspace without disclosing the expiry date, for example:
 
@@ -378,11 +377,11 @@ The email should contain one summary for the workspace without disclosing the ex
 
 The email should include a workspace link to the user-management page and a role-management action.
 
-To avoid repeated email on repeated access, record notification delivery or access the most recent notification state per workspace, role assignment, and notification window. Notifications may be throttled until either:
+To avoid repeated email on repeated access, record notification delivery or access the most recent notification state per workspace assignment and notification window. Notifications may be throttled until either:
 
-- the role is renewed,
+- the workspace assignment is renewed,
 - the workspace expiry changes,
-- the role is removed or changed to an exempt role,
+- the workspace assignment is removed or changed to an exempt role,
 - the expiry date changes,
 - or the next configured notification window is reached.
 
@@ -390,7 +389,7 @@ This flow sends email only as a response to workspace access or workspace-role d
 
 ## Audit and History
 
-The implementation should use a dedicated append-only `UserRoleLinkAudit` table for every change to a workspace-role assignment.
+The implementation should use a dedicated append-only `UserRoleLinkAudit` table for every change to a workspace assignment.
 
 `UserRoleLinkAudit` is separate from the existing `PortalUserRoleChange` table. `PortalUserRoleChange` may remain for compatibility, but new role and expiry history should be recorded in `UserRoleLinkAudit`.
 
@@ -398,7 +397,7 @@ The implementation should use a dedicated append-only `UserRoleLinkAudit` table 
 |---|---|---|
 | `Id` | `int` | Primary key |
 | `ProjectUserId` | `int` | Foreign key or audit reference to `UserRoleLinks.ProjectUser_ID` |
-| `PortalUserId` | `int` | User whose workspace role changed |
+| `PortalUserId` | `int` | User whose workspace assignment changed |
 | `ProjectId` | `int` | Workspace affected by the change |
 | `PreviousRoleId` | `int?` | Role before the change |
 | `NewRoleId` | `int?` | Role after the change |
@@ -410,12 +409,12 @@ The implementation should use a dedicated append-only `UserRoleLinkAudit` table 
 | `UpdatedDate` | `DateTimeOffset` | UTC date and time of the change |
 | `CorrelationId` | `string?` | Optional request or workflow correlation identifier |
 
-Audit rows must be append-only and must not be updated or deleted. All role changes and expiry changes should create one audit record atomically with the `UserRoleLinks` update.
+Audit rows must be append-only and must not be updated or deleted. All workspace-assignment `RoleId` changes and expiry-date changes should create one audit record atomically with the `UserRoleLinks` update.
 
 The audit table should preserve:
 
 - Assignment creation
-- Role changes
+- Workspace-assignment `RoleId` changes
 - Expiry date changes
 - Renewal and reactivation
 - Automatic expiry
@@ -435,69 +434,65 @@ Use indexes for:
 |---|---|---|---|---|
 | Guest assigned | `Assigned` | null / Guest | null / future date | Manager |
 | Expired Guest renewed | `Renewed` | Guest / Guest | past date / future date | Workspace Lead |
-| Role expires on access | `Expired` | Guest / Guest | past date / past date | null/system |
-| Guest changed to Collaborator | `RoleChanged` | Guest / Collaborator | old date / new date | Manager |
-| Collaborator changed to Admin | `RoleChanged` | Collaborator / Admin | old date / null | Manager |
+| Workspace assignment expires on access | `Expired` | Guest / Guest | past date / past date | null/system |
+| Workspace assignment `RoleId` changes from Guest to Collaborator | `RoleChanged` | Guest / Collaborator | old date / new date | Manager |
+| Workspace assignment `RoleId` changes from Collaborator to Admin | `RoleChanged` | Collaborator / Admin | old date / null | Manager |
 | Assignment removed | `Removed` | Guest / Removed | old date / null | Manager |
 
 ## Resource Synchronization
 
-When a role assignment is created, changed, renewed, removed, or found expired, the portal must trigger the Python function that synchronizes resources so downstream access matches the current role state.
+When a workspace assignment is created, changed, renewed, removed, or found expired, the portal must trigger the Python function that synchronizes resources so downstream access matches the current role state.
 
 - Storage: remove or restore the storage role assignment.
 - Databricks: remove or restore workspace membership and group mapping.
 - Key Vault: remove or restore the applicable access policy.
 - Portal: remove or restore role claims and workspace UI access.
 
-For expiring roles, resource synchronization should use the same active-assignment predicate as portal authorization rather than inferring access from `Approved_DT`.
+For workspace assignments with an expiring `RoleId`, resource synchronization should use the same active-assignment predicate as portal authorization rather than inferring access from `Approved_DT`.
 
-## Workflow Edge Cases
+## Workflow Scenarios
 
-| Scenario | Required behavior | Phase |
-|---|---|---|
-| An expiring role is assigned | Phase 1: set `RoleExpiryDate` to the workspace's future `WorkspaceExpiryDate` and hide it. Phase 2: a workspace lead may set an earlier future date; show the effective date read-only to the assigned user in the workspace UI | Phase 1 and Phase 2 |
-| A workspace lead customizes an unexpired assignment's expiry | Accept only a future date strictly before `WorkspaceExpiryDate`; audit the change | Phase 2 |
-| Workspace expiry is already past | Do not assign an expiring role until the workspace expiry is extended | Phase 1 |
-| Workspace expiry changes | For all users assigned to the workspace, update unexpired assignments still using the previous workspace expiry. Preserve earlier custom dates if they remain before the new expiry; set a custom date to the new workspace expiry if it is no longer before that date. Audit changes, preserve expired assignments as inactive, and recompute affected external users' global expiry | Phase 1 and Phase 2 |
-| Role changes to another expiring role | Set `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate`; in Phase 2, a workspace lead may set an earlier future date | Phase 1 and Phase 2 |
-| Role changes from an expiring role to Workspace Lead or Admin | Clear `RoleExpiryDate` | Phase 1 |
-| External role expires while an external role in another workspace remains | Recompute `ExternalUser.UserExpiryDate` to the latest remaining active role expiry | Phase 1 |
-| External role expires and no active expiring role remains | Set `ExternalUser.UserExpiryDate` to an inactive expiry and deny further external access | Phase 1 |
-| External role is removed but an external role in another workspace remains | Preserve global expiry based on the latest remaining role | Phase 1 |
-| FSDH admin globally deactivates an external user | Set `UserDeactivatedAt`, audit the action, and deny/revoke access across all workspaces without changing the derived `UserExpiryDate` | Phase 1 |
-| User is globally locked or deactivated | External/global expiry and deactivation continue to deny access | Phase 1 |
-| Workspace lead or admin role expires | It must not expire | Phase 1 |
-| Active assignment is renewed | Set a new future `RoleExpiryDate` no later than `WorkspaceExpiryDate`; audit the renewal without changing the role | Phase 2 |
-| Assignment has expired | Phase 1: keep it inactive. Phase 2: allow an eligible workspace lead to renew and reactivate it with a future expiry no later than `WorkspaceExpiryDate`; workspace expiry changes alone do not reactivate it | Phase 1 and Phase 2 |
-| Role is removed | Clear active expiry and use the existing removed-role behavior | Phase 1 |
-| Cache contains stale authorization | Filter expired assignments during authorization and bypass stale workspace claims | Phase 1 |
+| ID | Scenario | Required behavior | Phase |
+|---|---|---|---|
+| WS-01 | Primary use case: create a `UserRoleLinks` assignment with an expiring `RoleId` | Phase 1: set that assignment's `RoleExpiryDate` to the workspace's future `WorkspaceExpiryDate` and hide it. Phase 2: a workspace lead may set an earlier future date; show the effective assignment expiry read-only to the assigned user in the workspace UI. For external users, recompute the separate global `ExternalUser.UserExpiryDate` from all active external workspace assignments with an expiring `RoleId` | Phase 1 and Phase 2 |
+| WS-02 | A workspace lead customizes another user's assignment | Accept only a future date strictly before `WorkspaceExpiryDate`; audit the change. Exempt `WorkspaceLead` and `Admin` roles have no expiry to customize | Phase 2 |
+| WS-03 | Workspace expiry is already past | Disable **Add User** and all workspace-assignment changes for users, including external users, until the workspace expiry is extended to a future date | Phase 1 |
+| WS-04 | Workspace expiry changes | Update every unexpired assignment in the changed workspace to the new workspace expiry, including custom dates. Preserve already-expired assignments and do not change assignments in other workspaces. Audit updates and recompute affected external users' global expiry from active external workspace assignments with an expiring `RoleId` across all workspaces | Phase 1 and Phase 2 |
+| WS-05 | An exempt workspace assignment's `RoleId` changes from `WorkspaceLead` or `Admin` to an expiring ID | Set `RoleExpiryDate` to the workspace's `WorkspaceExpiryDate` by default; in Phase 2, a workspace lead may apply an earlier future date through the assignment flow | Phase 1 and Phase 2 |
+| WS-06 | A workspace assignment's `RoleId` changes from an expiring ID to `WorkspaceLead` or `Admin` | Clear `RoleExpiryDate` | Phase 1 |
+| WS-07 | An external workspace assignment expires and no active external workspace assignment with an expiring `RoleId` remains | Set `ExternalUser.UserExpiryDate` to an inactive expiry and deny further external access | Phase 1 |
+| WS-08 | FSDH admin globally deactivates an external user | Set `UserDeactivatedAt`, audit the action, and deny/revoke access across all workspaces without changing the derived `UserExpiryDate` | Phase 1 |
+| WS-09 | Active assignment is renewed | Set a new future `RoleExpiryDate` no later than `WorkspaceExpiryDate`; audit the renewal without changing the role | Phase 2 |
+| WS-10 | Assignment has expired | Allow an eligible workspace lead to renew and reactivate it with a future expiry no later than `WorkspaceExpiryDate`; workspace expiry changes alone do not reactivate it | Phase 2 |
+| WS-11 | A workspace assignment's `RoleId` changes to `Removed` | Clear its `RoleExpiryDate` and use the existing removed-assignment behavior. For external users, recompute `ExternalUser.UserExpiryDate` from all remaining active external workspace assignments with an expiring `RoleId`; set it to the defined inactive expiry if none remain | Phase 1 |
+| WS-12 | Authorization cache contains stale assignment claims | Refresh authorization and workspace-role caches daily so claims for expired assignments are cleared | Phase 1 |
 
 ## Phase 1 Implementation Notes
 
 - Perform expiry checks in database queries and authorization services when access is requested.
 - Enforce `ExternalUser.UserDeactivatedAt` as a global deny on every external-user authorization path.
-- Run the daily newly-expired-role workflow for resource synchronization in Phase 1; do not make authorization depend on that workflow. Notification processing belongs to Phase 2.
-- Clear authorization and workspace-role caches daily so cached role claims are refreshed against `RoleExpiryDate`; continue checking expiry during every authorization request rather than relying on cache clearing alone.
-- On access, use the central active-role predicate before creating role claims or granting resource access.
+- Run the daily newly-expired-assignment workflow for resource synchronization in Phase 1; do not make authorization depend on that workflow. Notification processing belongs to Phase 2.
+- Clear authorization and workspace-role caches daily so cached role claims are refreshed against `RoleExpiryDate`. Continue checking expiry during every authorization request.
+- On access, use the central active-assignment predicate before creating role claims or granting resource access.
 - Add database indexes for `RoleExpiryDate` and `(Project_ID, RoleExpiryDate)`.
-- Require a future `WorkspaceExpiryDate` for every workspace and load it when assigning an expiring role.
-- When a workspace expiry changes, update role expiries that still match the previous workspace expiry and recompute any affected external user's `UserExpiryDate` atomically.
-- Centralize the active-role predicate so UI, claims, and resource synchronization use the same rules.
-- Recompute and persist `ExternalUser.UserExpiryDate` atomically with every external role assignment, role or expiry-date change, removal, workspace-expiry change, or expiry.
-- Query the latest active external role expiry from `UserRoleLinks` rather than copying the expiry of an unrelated workspace.
+- Require a future `WorkspaceExpiryDate` for every workspace and load it when creating a workspace assignment with an expiring `RoleId`.
+- When a workspace expiry changes, update all unexpired workspace assignments in that workspace to the new expiry, preserve expired assignments, and leave assignments in other workspaces unchanged. Recompute affected external users' `UserExpiryDate` atomically from active external workspace assignments with an expiring `RoleId` across all workspaces.
+- Centralize the active-assignment predicate so UI, claims, and resource synchronization use the same rules.
+- Recompute and persist `ExternalUser.UserExpiryDate` atomically with every external workspace assignment creation, `RoleId` or expiry-date change, removal, workspace-expiry change, or expiry.
+- Query the latest expiry from active external workspace assignments with an expiring `RoleId` in `UserRoleLinks` rather than copying the expiry of an unrelated workspace.
 - Treat `ExternalUser.UserExpiryDate` as a derived global expiry; do not let direct updates bypass role-link synchronization.
-- Add focused tests for exempt roles, workspace-based expiry, expired roles, workspace-expiry changes, role changes, global external-user deactivation, cache invalidation, and resource synchronization.
-- Keep `ExternalUser.UserExpiryDate` synchronized with workspace-role expiry while preserving other external identity rules such as `UserDeactivatedAt`.
+- Add focused tests for exempt assignments, workspace-based expiry, expired assignments, workspace-expiry changes, assignment `RoleId` changes, global external-user deactivation, cache invalidation, and resource synchronization.
+- Keep `ExternalUser.UserExpiryDate` synchronized with workspace-assignment expiry while preserving other external identity rules such as `UserDeactivatedAt`.
 
 ## Phase 2 Implementation Notes
 
 - Display each end user's effective `RoleExpiryDate` in the workspace UI; make it read-only for the end user and refresh it when the role or workspace expiry changes.
-- Show `RoleExpiryDate` to workspace leads and allow them to set an earlier future date when assigning a role or editing an unexpired assignment, strictly before `WorkspaceExpiryDate`; show the effective date read-only to the assigned user in the workspace UI.
+- Show `RoleExpiryDate` to workspace leads for another user's expiring assignment and allow them to set an earlier future date when assigning or editing it, strictly before `WorkspaceExpiryDate`; show the effective date read-only to the assigned user in the workspace UI. Exempt lead/admin assignments have no expiry to customize.
 - Implement renewal for active assignments and renewal/reactivation for eligible expired assignments, without creating duplicate role links or changing the role; audit the renewal and synchronize access.
 - Test custom-date validation, workspace-expiry changes with custom dates, renewal/reactivation eligibility and audit, and rejection of reactivation when the workspace/user is ineligible.
 - Implement the upcoming and newly-expired email notifications described above as Phase 2 scope.
 - Trigger upcoming-expiry summaries when workspace or workspace-user management data is accessed, and include only active assignments within the configured notification windows.
-- Send a daily summary of newly expired roles to workspace leads and admins while retaining the Phase 1 resource-synchronization workflow.
+- Send a daily summary of newly expired workspace assignments to workspace leads and admins while retaining the Phase 1 resource-synchronization workflow.
 - Track notification delivery and throttling separately from resource-synchronization outcomes so retries do not duplicate successful notifications or skip incomplete synchronization.
 - Do not include `RoleExpiryDate` in emails or other notifications; this does not restrict its display in the workspace-lead expiry-management UI.
 - Test notification filtering, summary grouping, delivery deduplication, and retry behavior.
