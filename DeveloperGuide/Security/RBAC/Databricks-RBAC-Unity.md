@@ -8,13 +8,15 @@ The role-to-group mapping is defined in `get_definition_role_lookup()` in `Resou
 
 | Portal role | Databricks group |
 | --- | --- |
-| `Owner` | `project_lead` |
+| `Owner` | `admins` |
 | `Admin` | `admins` |
 | `User` | `project_users` |
-| `Guest` | `project_users` |
+| `Guest` | `project_guest` |
 | `Removed` | user is deleted from the Databricks workspace |
 
-The implementation treats `Guest` as part of the shared `project_users` group rather than a separate Databricks group.
+Workspace Leads and Admins are Databricks workspace admins. Guests have their own `project_guest` group, so they no longer get Collaborator access. All of these groups are created by the Terraform modules, which also set each group's permissions in the workspace.
+
+Workspace Leads used to be put in `project_lead`. The group is still created by Terraform but is no longer used: the sync removes users from it.
 
 ## Workspace group behavior
 
@@ -22,11 +24,13 @@ When the workspace definition is synchronized, the Resource Provisioner:
 
 1. Reads each user and role from the workspace definition JSON.
 2. Finds or creates the matching Databricks user.
-3. Adds the user to the role-mapped Databricks group.
+3. Adds the user to the role-mapped Databricks group and removes them from the other role groups (`admins`, `project_users`, `project_guest`) and from `project_lead`. Other groups, such as the Unity Catalog account groups below, are left alone.
 4. Deletes users with `Role == Removed` from the workspace.
 5. Synchronizes the membership of the workspace's Unity Catalog account groups (see below).
 
-The workspace group mapping is a direct role-to-group lookup and does not create separate groups such as `project_admins` or `project_guests`.
+The workspace group mapping is a direct role-to-group lookup. The Resource Provisioner doesn't create any groups itself.
+
+This sync is the only place where Databricks workspace users are created, including Workspace Leads and Admins. The Terraform modules create the groups but no users. Before module version 7.2.17, Terraform also created the users with the `Admin` role (`admin_users` / `databricks_admin_users`). Because the sync creates the same users, a later apply could fail with `User with username ... already exists`. The modules now drop those users from the Terraform state without deleting them, and `admin_users` is no longer used.
 
 ## Unity Catalog account groups
 
@@ -56,6 +60,22 @@ On each sync the function:
 5. Leaves members that aren't users in the workspace definition (for example service principals) alone.
 
 Membership is read and updated with the Databricks account groups SCIM API through the workspace host (`GET`/`PATCH https://<workspace-host>/api/2.0/account/scim/v2/Groups/<group-id>`), the same endpoint the Terraform modules use to create the groups.
+
+### Account group privileges
+
+The Terraform modules grant these privileges to the account groups (`uc.tf` in `azure-databricks-enhanced`; the `*_privilege_*` locals in `data.tf` in `azure-databricks`):
+
+| Securable | `-lead` | `-user` | `-guest` |
+| --- | --- | --- | --- |
+| External location `<databricks-workspace>-datahub` (the `datahub` container of the workspace storage account) | `ALL_PRIVILEGES`, `EXTERNAL_USE_LOCATION`, `CREATE_EXTERNAL_TABLE` | `READ_FILES`, `WRITE_FILES`, `CREATE_EXTERNAL_TABLE` | `READ_FILES` |
+| Workspace catalog | `ALL_PRIVILEGES`, `USE_CATALOG`, `USE_SCHEMA`, `SELECT`, `MODIFY`, `CREATE_TABLE`, `CREATE_SCHEMA`, `CREATE_FUNCTION`, `EXECUTE` | `USE_CATALOG`, `USE_SCHEMA`, `SELECT`, `MODIFY`, `CREATE_TABLE` | `USE_CATALOG`, `USE_SCHEMA`, `SELECT` |
+| Schemas `bronze`, `silver`, `gold` | `ALL_PRIVILEGES`, `USE_SCHEMA`, `MODIFY`, `CREATE_TABLE` | `USE_SCHEMA`, `CREATE_TABLE` | `USE_SCHEMA`, `SELECT` |
+
+Before module version 7.2.17, `azure-databricks-enhanced` also granted `ALL_PRIVILEGES` on the workspace catalog to the `-user` group. Upgrading a workspace to 7.2.17 or later revokes it.
+
+None of the groups has `MANAGE`. `MANAGE` lets a principal grant and revoke privileges on a securable, so a Workspace Lead with it could give access directly in Databricks, outside portal roles. Access to a workspace's storage and catalog is controlled only through portal roles, which decide the group membership above. The only `MANAGE` grant is on the workspace catalog, for the ADO service principal that runs Terraform.
+
+These grants are set with `databricks_grants`, which is authoritative: when a workspace is upgraded to a new module version, any privilege on these securables that isn't in the module (including grants added by hand in Databricks) is revoked.
 
 ## Unity Catalog permissions
 
@@ -87,10 +107,10 @@ External locations, their grants and the `-lead`/`-user`/`-guest` account groups
 
 The Resource Provisioner currently implements a simple user synchronization model:
 
-- `Owner` -> `project_lead`
+- `Owner` -> `admins`
 - `Admin` -> `admins`
 - `User` -> `project_users`
-- `Guest` -> `project_users`
+- `Guest` -> `project_guest`
 
 And applies Unity Catalog grants directly to the user principal at the catalog level using the preset values above.
 

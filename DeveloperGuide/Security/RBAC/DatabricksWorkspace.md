@@ -20,12 +20,14 @@ FSDH only assigns permissions on the databricks workspace to users. There are no
 
 Roles in the workspace definition are mapped to Databricks groups:
 
-- `Owner` -> `project_lead`
+- `Owner` -> `admins`
 - `Admin` -> `admins`
 - `User` -> `project_users`
-- `Guest` -> `project_users`
+- `Guest` -> `project_guest`
 
 **Important note:** `Guest` refers to GoC guest users. GCCF users cannot join the databricks workspace.
+
+Workspace Leads (`Owner`) used to be put in `project_lead`. The sync now removes them from it, so `project_lead` stays empty. Terraform still creates the group.
 
 Roles are also mapped to the workspace's Unity Catalog account groups, which grant access to the workspace's external location and catalog:
 
@@ -39,7 +41,8 @@ See [Databricks & Unity RBAC Role Mapping](Databricks-RBAC-Unity.md#unity-catalo
 ## Behavior
 
 - Users with Role == Removed are deleted from the workspace.
-- Users are created if missing and updated to the correct group if present.
+- Users are created only by this sync, never by Terraform (including Workspace Leads and Admins; see [Databricks & Unity RBAC Role Mapping](Databricks-RBAC-Unity.md#workspace-group-behavior)).
+- Users are created if missing, added to the group for their role, and removed from the other role groups (`admins`, `project_users`, `project_guest`) and from the legacy `project_lead` group. This also moves a user to the right group when their role changes.
 - Users are added to the Unity Catalog account group for their role and removed from the others; users with Role == Removed are removed from all three.
 - A secret scope named dh-workspace is created if missing, backed by the project key vault, with initial_manage_principal set to users.
 
