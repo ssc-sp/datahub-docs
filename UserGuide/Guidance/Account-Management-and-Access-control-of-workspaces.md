@@ -9,7 +9,7 @@ The following are roles and responsibilities for components within the workspace
 | Workspace lead | Administrators <br/> - Workspace Access <br/> - Databricks SQL Access <br/> - Allow unrestricted cluster creation <br/> - allow-instance-pool-create | Access Configuration, Open web application | Browse, Upload, Download, Generate Token | Database Access Connection Info |
 | Administrator | Administrators <br/> - Workspace Access <br/> - Databricks SQL Access <br/> - Allow unrestricted cluster creation <br/> - allow-instance-pool-create | Access Configuration, Open web application | Browse, Upload, Download, Generate Token | Database Access Connection Info |
 | Collaborator | Users <br /> - Workspace Access <br/> - Databricks SQL access | Open web application | Browse, Upload, Download | No role |
-| Guest | No Databricks Access | Open web application | No Storage Access | No role |
+| Guest | Guests <br/> - Workspace Access <br/> - Databricks SQL Access <br/> - Read-only access to the workspace catalog | Open web application | No Storage Access | No role |
 | Data Steward | Users <br/> - Workspace Access <br/> - Databricks SQL Access | Open web application | Browse, Upload, Download | No role |
 
 The detail roles and responsibilities are in Annex 1 and 2 of the [Terms and Conditions](https://163gc.sharepoint.com/:w:/r/sites/ScienceProgram/Shared%20Documents/Data%20Solutions%20for%20Science/Federal%20Science%20DataHub%20(FSDH)/Project%20Planning%20%26%20Execution/Cyber%20Security/Gate%204/Evidence/Terms%26Conditions.docx?d=w1c8fdbc8e07d4cf6b1dc68fd3394e227&csf=1&web=1&e=u7GGfp).
