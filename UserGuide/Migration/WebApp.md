@@ -11,9 +11,9 @@ __Please note: Active analysis and experimentation in PoC can continue until Oct
 
 To migrate your web apps, you must have a new workspace in prod. Once we launch at the end of June, you can proceed with the workspace intake process through the <a href="https://hosting-services-hebergement.canada.ca/s/gc-cloud-fa-catalogue?language=en_US" target="_blank">GC Hosting Services Portal</a>. Guidance is available on the <a href="https://gcxgce.sharepoint.com/teams/10002160" target="_blank">FSDH GCXchange site</a> and [FSDH product guide](https://gcxgce.sharepoint.com/:p:/t/10002160/ERGOIa1qBxFListkKG_0vXkBbJdvvBAMvOnUATGmzd2uuQ?download=1). 
 
-To migrate your web apps from PoC to prod, you can simply redeploy your web app in prod using your existing `docker-compose.yml` file stored in your Git repository. Please stop your web app in PoC once you have successfully deployed it in prod.
+To migrate your web apps from PoC to prod, you can configure your web app in prod with the container image of your application. Web apps now run as a single container, so a `docker-compose.yml` file can no longer be used: see [Hosting Web Apps on DataHub](/UserGuide/WebApps/WebApps.md). Please stop your web app in PoC once you have successfully deployed it in prod.
 
-**NOTE:** You may need to update your images or `docker-compose.yml` file, especially if you use any configurations specific to PoC, such as PostgreSQL connection strings or Databricks connection strings.
+**NOTE:** You may need to update your images or environment variables, especially if you use any configurations specific to PoC, such as PostgreSQL connection strings or Databricks connection strings.
 
 ## B. Offboarding from PoC
 

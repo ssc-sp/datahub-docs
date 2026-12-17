@@ -6,15 +6,15 @@ Le DataHub scientifique fédéral vous permet d'héberger des applications web s
 
 ## Conditions préalables
 
-**Image de votre demande**
+**Image de votre application**
 
-Avant de pouvoir héberger des applications web sur le DataHub, vous devrez créer une image de votre application à l'aide de Docker. Docker est une plateforme permettant de développer, d'expédier et d'exécuter des applications dans des conteneurs. Les conteneurs permettent à un développeur d'emballer une application avec toutes les parties dont elle a besoin, telles que les bibliothèques et autres dépendances, et de l'expédier en un seul paquet. Ces conteneurs sont utilisés par le DataHub pour héberger vos applications web.
+Votre application web s'exécute dans un seul conteneur, à partir d'une seule image de conteneur. Avant de pouvoir l'héberger sur le DataHub, vous devez construire votre application en une image de conteneur avec Docker et publier l'image dans un registre de conteneurs, comme GitHub Container Registry (`ghcr.io`), Docker Hub, Azure Container Registry ou Quay. Docker est une plateforme permettant de développer, d'expédier et d'exécuter des applications dans des conteneurs. Les conteneurs permettent à un développeur d'emballer une application avec toutes les parties dont elle a besoin, telles que les bibliothèques et autres dépendances, et de l'expédier en un seul paquet.
 
-Pour créer une image de votre application, nous recommandons d'utiliser les GitHub Actions pour construire et pousser l'image vers un registre de conteneurs. Pour commencer, créez un dossier appelé `.github` à l'intérieur de votre repo. Ensuite, ajoutez un dossier appelé `workflows` à l'intérieur du dossier `.github`. Vous pouvez maintenant créer un fichier `.yml` (par exemple, `build-image.yml`) à l'intérieur de ce dossier pour définir le flux de travail des GitHub Actions.
+Pour construire et publier votre image, nous recommandons d'utiliser les GitHub Actions, afin qu'une nouvelle image soit publiée à chaque push. Pour commencer, créez un dossier appelé `.github` à l'intérieur de votre dépôt. Ensuite, ajoutez un dossier appelé `workflows` à l'intérieur du dossier `.github`. Vous pouvez maintenant créer un fichier `.yml` (par exemple, `build-image.yml`) à l'intérieur de ce dossier pour définir le flux de travail des GitHub Actions.
 
-Un exemple de workflow GitHub Actions pour construire et pousser une image Docker vers un registre de conteneurs est [disponible ici] (https://github.com/Sean-Stilwell/sample-dashapp/blob/master/.github/workflows/build-dash-app.yml). Vous devrez mettre à jour le nom de l'image pour qu'il corresponde à celui que vous souhaitez.
+Un exemple de flux de travail GitHub Actions pour construire et pousser une image Docker vers un registre de conteneurs est [disponible ici](https://github.com/Sean-Stilwell/sample-dashapp/blob/master/.github/workflows/build-dash-app.yml). Vous devrez mettre à jour le nom de l'image pour qu'il corresponde à celui que vous souhaitez.
 
-**Note:** N'envoyez pas d'informations sensibles, telles que votre jeton GitHub, à votre dépôt. Les actions GitHub peuvent récupérer de nombreux secrets automatiquement, comme le secret `GITHUB_TOKEN`. Vous pouvez également créer vos propres secrets dans les paramètres du dépôt et les utiliser dans vos flux de travail pour éviter d'exposer des informations sensibles.
+> **Note:** N'envoyez pas d'informations sensibles, telles que votre jeton GitHub, à votre dépôt. Les GitHub Actions peuvent récupérer de nombreux secrets automatiquement, comme le secret `GITHUB_TOKEN`. Vous pouvez également créer vos propres secrets dans les paramètres du dépôt et les utiliser dans vos flux de travail pour éviter d'exposer des informations sensibles.
 
 Si vous n'êtes pas familier avec Docker ou GitHub Actions, vous pouvez contacter l'équipe de support de DataHub pour obtenir de l'aide dans la création d'une image Docker de votre application.
 
@@ -24,50 +24,78 @@ Pour héberger des applications web sur le DataHub, vous devez disposer d'un App
 
 ## Déploiement de votre application
 
-**Créer un dépôt Git et un fichier Docker Compose**
+**Un seul conteneur**
 
-Pour héberger une application web sur le DataHub, vous devrez créer un dépôt Git pour votre application. Ce dépôt doit inclure le fichier `docker-compose.yml` utilisé pour déployer l'application sur le DataHub. Il peut optionnellement inclure le fichier Docker utilisé pour créer l'image de votre application.
+Votre application web s'exécute dans un seul conteneur, à partir d'une seule image. Les fichiers Docker Compose ne sont pas pris en charge. Si votre application a besoin de plusieurs services, comme un serveur web et une base de données, construisez le serveur web en une seule image et utilisez les autres outils de votre espace de travail pour le reste, par exemple la base de données PostgreSQL de l'espace de travail.
 
-> **Note:** Votre repo peut être public ou privé, mais vous devrez fournir un jeton pour accéder au repo lors de la configuration dans une étape ultérieure.
+> **Note:** Les applications web configurées auparavant avec un fichier Docker Compose continuent de fonctionner. La page de l'application web les affiche comme **Docker Compose (à configurer de nouveau)**. Pour redéployer l'une d'elles, configurez-la de nouveau avec une image de conteneur.
 
-**Déployer l'application**
+**Configurer votre application web**
 
-Pour déployer votre application sur le DataHub, vous devez configurer l'App Service dans votre espace de travail. Vous pouvez le faire en naviguant vers l'App Service dans votre espace de travail et en cliquant sur "Configurer".
+Pour déployer votre application sur le DataHub, vous devez configurer l'App Service dans votre espace de travail. Naviguez vers la page de l'application web de votre espace de travail et cliquez sur `Configurer`.
 
 ![Accès au menu de configuration du service d'application](/api/docs/UserGuide/WebApps/configure.png)
 
-Dans l'écran de configuration, vous devrez fournir les informations suivantes :
+Dans le formulaire de configuration, vous devrez fournir les informations suivantes :
 
-** URL du dépôt** : L'URL du dépôt Git pour votre application.
-**Confidentialité du référentiel** : Si le référentiel est public ou privé.
-* **Path** : Le chemin vers le fichier `docker-compose.yml` dans votre référentiel.
-* (si privé) **Token** : Un jeton permettant d'accéder au référentiel.
+* **Image de conteneur** : L'image à exécuter, sans `https://`, par exemple `ghcr.io/my-org/my-app:latest`. Incluez le registre pour les images qui ne sont pas sur Docker Hub.
+* **Port du conteneur** : Le port sur lequel votre application écoute dans le conteneur. La valeur par défaut est 80.
+* **Accès à l’image** : Cochez **L’image se trouve dans un registre privé** si le registre exige des identifiants pour télécharger l'image. Voir **Images dans un registre privé** ci-dessous.
 
-![Menu de configuration d'un service applicatif](/api/docs/UserGuide/WebApps/configure-2.png)
+Cliquez sur `Prochain` pour vérifier vos informations, puis cliquez sur `Sauvegarder`. La sauvegarde de la configuration remplace la configuration actuelle et redémarre votre application web. L'application des changements peut prendre plusieurs minutes.
 
-Après avoir fourni ces informations, cliquez sur `Save` pour déployer votre application sur le DataHub.
+**Images dans un registre privé**
 
-**Accéder à votre demande**
+Pour une image dans un registre privé, cochez **L’image se trouve dans un registre privé** et saisissez :
 
-Une fois que votre application est déployée sur le DataHub, vous pouvez démarrer le service pour accéder à votre application web. Vous pouvez le faire en naviguant vers l'App Service dans votre espace de travail et en cliquant sur `Start`.
+* **Nom d’utilisateur du registre** : Le nom d'utilisateur de votre registre.
+* **Mot de passe ou jeton d’accès du registre** : Un mot de passe ou un jeton d'accès qui peut télécharger l'image. Un accès en lecture seule suffit.
 
-Une fois le service démarré, vous pouvez accéder à votre application web en cliquant sur le lien `Proxy URL` dans l'App Service.
+Les identifiants sont stockés dans le coffre de clés (Key Vault) de votre espace de travail en tant que variables d'environnement `DOCKER_REGISTRY_SERVER_USERNAME` et `DOCKER_REGISTRY_SERVER_PASSWORD`. Lorsque vous configurez de nouveau l'application web, laissez les champs vides pour conserver les valeurs enregistrées. Vous pouvez aussi les modifier dans le tableau des variables d'environnement de la page de l'application web, puis redémarrer votre application web.
 
-[Accès à l'URL du proxy pour votre application web](/api/docs/UserGuide/WebApps/access.png)
+Exemples d'identifiants pour les registres courants :
 
-> **Note:** Après avoir démarré le service, l'application peut prendre quelques minutes pour être accessible via l'URL du proxy. Si vous rencontrez des problèmes, veuillez contacter l'équipe de support de DataHub pour obtenir de l'aide.
+* **GitHub Container Registry (`ghcr.io`)** : votre nom d'utilisateur GitHub et un jeton d'accès personnel (classique) avec la portée `read:packages`.
+* **Azure Container Registry** : un jeton ou un principal de service avec un accès en téléchargement (pull) au dépôt.
+* **Quay** : un compte robot avec un accès en lecture au dépôt.
+
+**Déployer une nouvelle version de votre image**
+
+Pour déployer une nouvelle version de votre image avec la même étiquette (par exemple `latest`), cliquez sur `Redéployer` sur la page de l'application web. L'application web télécharge de nouveau l'image et redémarre.
+
+## Variables d'environnement
+
+Définissez les paramètres et les secrets de votre application dans le tableau des variables d'environnement de la page de l'application web, et non dans l'image. Cliquez sur `Gérer les variables d'environnement` pour ajouter une variable, ou sélectionnez une variable existante pour modifier sa valeur.
+
+Les variables d'environnement sont stockées dans le coffre de clés (Key Vault) de votre espace de travail et sont mises à la disposition de votre application web en tant que variables d'environnement du système d'exploitation. Après avoir ajouté ou modifié une variable, redémarrez votre application web avec le bouton `Redémarrer` pour appliquer le changement.
+
+> **Note:** Le stockage de votre espace de travail est monté dans le conteneur à `/datahub-blob` et `/datahub-fs`.
+
+## Accéder à votre application
+
+Une fois que votre application est déployée sur le DataHub, vous pouvez démarrer le service pour accéder à votre application web. Vous pouvez le faire en naviguant vers la page de l'application web de votre espace de travail et en cliquant sur `Démarrer`.
+
+Une fois le service démarré, vous pouvez accéder à votre application web en cliquant sur `Accéder à l'application web` sur la page de l'application web.
+
+![Accès à l'URL du proxy pour votre application web](/api/docs/UserGuide/WebApps/access.png)
+
+> **Note:** Après avoir démarré le service, l'application peut prendre quelques minutes pour être accessible via l'URL du proxy. Si vous rencontrez des problèmes, consultez le [dépannage](/UserGuide/WebApps/Troubleshooting.md) (en anglais) ou contactez l'équipe de support de DataHub pour obtenir de l'aide.
+
+**Réécriture d'URL**
+
+Le proxy du DataHub modifie les adresses de votre site web. La plupart des sites web fonctionnent automatiquement avec ce changement. Certains outils, comme Python Dash, ont leurs propres paramètres d'adresse. Pour ces outils, désactivez **Activer la réécriture d'URL** dans les paramètres rapides de la page de l'application web, et définissez l'adresse du proxy comme URL de base dans l'outil.
 
 ## Applications de démonstration
 
-L'équipe DataHub a créé quelques applications de démonstration pour vous aider à démarrer l'hébergement d'applications web sur la plateforme. Ces dépôts comprennent le fichier Docker utilisé pour créer l'image et le fichier Docker Compose utilisé pour déployer l'application sur DataHub.
+L'équipe DataHub a créé quelques applications de démonstration pour vous aider à démarrer l'hébergement d'applications web sur la plateforme. Ces dépôts comprennent le fichier Docker utilisé pour construire l'image de l'application.
 
 Ces applications sont disponibles sur GitHub :
 
 * [Django (Python)](https://github.com/ssc-sp/datahub-demos/tree/main/docker/django-app)
 * [Dash (Python)](https://github.com/Sean-Stilwell/sample-dashapp)
 
-Ces applications sont conçues pour être facilement déployées sur le DataHub à l'aide de Docker Compose.
+Construisez l'image à partir du fichier Docker, publiez-la dans un registre de conteneurs, puis configurez votre application web avec l'image. Les fichiers Docker Compose de ces dépôts peuvent encore servir à exécuter l'application sur votre propre ordinateur, mais pas sur le DataHub.
 
 ## Obtenir de l'aide
 
-Si vous n'êtes pas familier avec Docker Compose ou si vous avez besoin d'aide pour déployer votre application web sur le DataHub, veuillez contacter l'équipe d'assistance du DataHub pour obtenir de l'aide. Nous sommes là pour vous aider à démarrer l'hébergement d'applications web sur la plateforme.
+Si vous n'êtes pas familier avec Docker ou si vous avez besoin d'aide pour déployer votre application web sur le DataHub, veuillez contacter l'équipe d'assistance du DataHub pour obtenir de l'aide. Nous sommes là pour vous aider à démarrer l'hébergement d'applications web sur la plateforme.
