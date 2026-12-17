@@ -123,6 +123,7 @@
     - [Azure Storage Blob](/DeveloperGuide/Security/RBAC/AzureStorageBlob.md)
     - [Databricks RBAC Unity](/DeveloperGuide/Security/RBAC/Databricks-RBAC-Unity.md)
     - [Databricks Workspace](/DeveloperGuide/Security/RBAC/DatabricksWorkspace.md)
+    - [Admin Data Steward Catalog Access](/DeveloperGuide/Security/RBAC/DataStewardCatalogAccess.md)
     - [Portal](/DeveloperGuide/Security/RBAC/Portal.md)
     - [Workspace Role Expiry](/DeveloperGuide/Security/RBAC/WorkspaceRoleExpiry.md)
 
