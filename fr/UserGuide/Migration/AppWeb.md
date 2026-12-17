@@ -8,9 +8,9 @@ Ce document fournit des instructions sur:
 
 Pour migrer vos applications web, il faut avoir un espace de travail dans l'environnement PROD. L'équipe de support du DataHub scientifique fédéral fournira de l'information lorsqu'il sera prêt et fournira de l'aide quand nécessaire.
 
-Pour migrer vos applications web de l'environnement POC vers l'environnement PROD, vous pouvez simplement redéployer votre application web dans PROD en utilisant votre fichier `docker-compose.yml` existant stocké dans votre repo Git. Veuillez arrêter votre application web dans l'environnement POC une fois que vous l'avez déployée avec succès dans l'environnement PROD.
+Pour migrer vos applications web de l'environnement POC vers l'environnement PROD, vous pouvez configurer votre application web dans PROD avec l'image de conteneur de votre application. Les applications web s'exécutent maintenant dans un seul conteneur, donc un fichier `docker-compose.yml` ne peut plus être utilisé : voir [Hébergement d'applications Web sur DataHub](/fr/UserGuide/WebApps/WebApps.md). Veuillez arrêter votre application web dans l'environnement POC une fois que vous l'avez déployée avec succès dans l'environnement PROD.
 
-**NOTE:** Il faut mettre à jour vos images ou le fichier `docker-compose.yml`, particulièrement si vous utilisez des configurations spécifiques à l'environnement POC, telles que les chaînes de connexion PostgreSQL ou les chaînes de connexion Databricks.
+**NOTE:** Il faut mettre à jour vos images ou vos variables d'environnement, particulièrement si vous utilisez des configurations spécifiques à l'environnement POC, telles que les chaînes de connexion PostgreSQL ou les chaînes de connexion Databricks.
 
 ## B. Retirer les applications web du POC
 
