@@ -1,6 +1,6 @@
 # Admin Data Steward Catalog Access
 
-> **Status: proposal.** This page describes a planned feature. It is not available yet. The open questions at the end must be answered before it is built.
+> **Status: proposal.** This page describes a planned feature. It is not available yet.
 
 This document describes how Admin Data Stewards will see the Unity Catalog catalogs of every FSDH workspace in their environment, from one Databricks workspace, for data governance. Today a catalog can only be seen from its own workspace, so a steward has to be a member of each workspace to see its data assets.
 
@@ -25,6 +25,7 @@ Each environment has its own Datahub Admins workspace. A steward on dev sees the
 | Query data (`SELECT`), preview sample rows | No | Yes, read-only |
 | Create, change or delete anything | No | No |
 | Grant or revoke access | No | No |
+| Read files in the workspace storage account | No | No |
 | See catalogs of another environment | No | No |
 
 Unity Catalog privileges granted to the steward group, on each workspace catalog:
@@ -56,20 +57,30 @@ Every workspace catalog is a managed catalog in isolated mode, bound only to its
 
 1. **A read-only binding** of the catalog to the Datahub Admins workspace's Databricks workspace (`databricks_workspace_binding` with `BINDING_TYPE_READ_ONLY`). Even with `SELECT`, nothing can be written to the catalog from the steward workspace.
 2. **A grant** of the privileges above to the steward account group. The catalog grants are set with `databricks_grants`, which is authoritative (see [Databricks RBAC Unity](./Databricks-RBAC-Unity.md)), so the steward grant must be added to the same `grants_catalog` block in `uc.tf`, in both `azure-databricks` and `azure-databricks-enhanced`. A grant added any other way would be revoked at the next module upgrade.
-3. **An environment-scoped steward account group**, for example `<resource_prefix>-data-stewards-<environment>` (`g2dc-cto-fsdh-data-stewards-dev`). The dev and pre Databricks workspaces share one Unity Catalog metastore, so the group name must include the environment; a single group would let dev stewards see pre catalogs.
+3. **An environment-scoped steward account group**, named `<resource_prefix>-data-stewards-<environment>` (for example `g2dc-cto-fsdh-data-stewards-dev`). The dev and pre Databricks workspaces share one Unity Catalog metastore, so the group name must include the environment; a single group would let dev stewards see pre catalogs.
 
-The Resource Provisioner passes the Datahub Admins Databricks workspace ID and the steward group name to the Terraform modules as variables. Existing workspaces get the binding and the grant at their next upgrade to the module version that adds them.
+No new configuration is needed per environment. Both values are derived:
+
+- **Steward group name:** built by the Terraform modules from the `resource_prefix` and `environment_name` variables they already receive, the same way the workspace `-lead`, `-user` and `-guest` group names are built.
+- **Datahub Admins Databricks workspace ID:** the numeric Databricks workspace ID used by the binding. The Resource Provisioner reads it from the Datahub Admins workspace's Databricks resource in the portal database: the stored `workspace_url` (`adb-<workspace-id>.<n>.azuredatabricks.net`) contains it. The stored `workspace_id` is the Azure resource ID, not the numeric ID. The Resource Provisioner passes it to the modules as a Terraform variable.
+
+If the Datahub Admins workspace has no provisioned Databricks workspace in the environment, the Resource Provisioner leaves the variable empty and the modules skip the binding and the steward grant, so provisioning doesn't fail. Those workspaces get them at their next provisioning run after the Datahub Admins Databricks workspace exists.
+
+Existing workspaces get the binding and the grant at their next upgrade to the module version that adds them.
 
 The steward group's membership is kept in sync by the Python RBAC sync, like the workspace `-lead`, `-user` and `-guest` groups (`synchronize_unity_catalog_account_groups()` in `databricks_utils.py`): members of the Datahub Admins workspace with the Admin role and the Data Steward flag are added, everyone else is removed.
 
-## Open questions
+## Decisions
 
-- **Binding permissions:** the ADO service principal owns each workspace catalog through the workspace admins group. Confirm that it can create a binding to another workspace, or whether a metastore admin is needed.
-- **Unclassified data from another workspace:** tables stored in the workspace's external location use a storage credential and external location that are also isolated. Confirm that `SELECT` on those tables works from the steward workspace, or whether the external location also needs a read-only binding.
-- **Protected B with `USE_CATALOG` only:** confirm on dev that a steward sees the Protected B catalog in Catalog Explorer but no schemas or tables.
-- **Steward flag in the sync:** the user sync receives the workspace users' object ID, email and role, not the Data Steward flag. The flag needs to be added to the workspace definition sent to the sync.
-- **Datahub Admins Databricks:** the Datahub Admins workspace needs a Databricks workspace in each environment. Check that it exists, and which classification it has.
-- **Rate limits:** Unity Catalog limits API calls per organization. Adding bindings and grants to all existing catalogs at once must be throttled, for example by upgrading workspaces in batches.
+- **Protected B:** stewards see the catalog only (name, owner and comment), with `USE_CATALOG`. No schemas, tables or data.
+- **Unclassified:** only data registered in Unity Catalog is in scope: tables, views and volumes in the workspace catalog. Files in the workspace storage account are not part of this feature.
+- **Datahub Admins Databricks:** the steward workspace is the Databricks workspace of the Datahub Admins portal workspace, in each environment. The Datahub Admins workspace must be on a module version that supports this feature before stewards can use it.
+- **Steward flag in the sync:** the workspace definition sent to the user sync lists each user's object ID, email and role (`TerraformUser`), not the Data Steward flag, and the Python sync has no steward handling yet. Adding both is tracked as AB#5328.
+
+## Limits
+
+- **Unity Catalog request rate:** the Azure Databricks [resource limits](https://learn.microsoft.com/en-us/azure/databricks/resources/limits) page (checked 2026-12-17) doesn't publish a request-rate limit for the Unity Catalog catalog, grants or workspace bindings APIs, or say what to do when one is hit. In practice the limit exists: read-only Unity Catalog calls on dev returned `UC_REQUEST_LIMIT_EXCEEDED` after about a dozen requests in a short time (2026-12-08). Adding the binding and grant to every existing catalog must therefore be spread out, for example by upgrading workspaces in batches, and API calls should retry with a backoff.
+- **Catalogs per metastore:** the same page lists a limit of 1,000 catalogs per metastore (can be raised through the Databricks account team). The dev and pre workspaces share one metastore, and each Databricks workspace has its own catalog. This feature doesn't add catalogs, but the shared count is worth watching.
 
 ## Related documentation
 
